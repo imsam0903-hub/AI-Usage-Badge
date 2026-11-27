@@ -1,6 +1,6 @@
 # Privacy Policy / 개인정보처리방침
 
-*Last updated / 최종 수정일: 2026-11-27 (v1.9.4)*
+*Last updated / 최종 수정일: 2026-11-27 (v1.9.5)*
 
 ---
 
@@ -59,3 +59,4 @@ All data is stored strictly inside your local Chrome profile with `TRUSTED_CONTE
 
 ### 5. 사용자 제어 및 삭제
 - 사용자는 언제든 대시보드에서 사용 기록 저장을 끄거나 기록을 삭제할 수 있으며, `chrome://extensions`에서 사이트 권한을 철회하거나 확장 프로그램을 제거하여 모든 로컬 데이터를 삭제할 수 있습니다.
+

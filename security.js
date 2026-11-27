@@ -4,7 +4,7 @@ const secureReady = Promise.all([
   chrome.storage.session.setAccessLevel({accessLevel:'TRUSTED_CONTEXTS'})
 ]);
 secureReady.catch(()=>{});
-const registeredFiles = ['services.js','language.js','reader.js','connection.js','badge-placement.js','badge.js'];
+const registeredFiles = ['badge-entry.js'];
 const originPattern = p => new URL(p.url).origin+'/*';
 let permissionQueue = Promise.resolve();
 const knownUsageTabs = new Map();
@@ -16,10 +16,12 @@ function reconcilePermissions(){
     for(const provider of builtInServices){
       const id='usage-'+provider.id, matches=[originPattern(provider)];
       const wanted=isServiceEnabled(stored[serviceKey(provider.id)],provider) && await chrome.permissions.contains({origins:matches});
-      const exists=registered.some(s=>s.id===id);
+      const exists=registered.find(s=>s.id===id);
       if(wanted && !exists) await chrome.scripting.registerContentScripts([{id,matches,js:registeredFiles,runAt:'document_idle',persistAcrossSessions:true,allFrames:false}]);
+      if(wanted && exists && (exists.js?.length!==1 || exists.js[0]!==registeredFiles[0]))
+        await chrome.scripting.updateContentScripts([{id,js:registeredFiles}]);
       if(!wanted && exists) await chrome.scripting.unregisterContentScripts({ids:[id]});
-      // New grants apply to future navigations; existing tabs should reload.
+
     }
   });
   permissionQueue=task;
@@ -43,12 +45,22 @@ function sanitizeReading(data){
   const time=Number.isFinite(data.time)&&data.time>=now-600000&&data.time<=now+30000 ? data.time:now;
   return {values,time,resets:[0,1].map(i=>typeof data.resets?.[i]==='string'?data.resets[i].replace(/[\u0000-\u001f\u007f]/g,' ').slice(0,100):null),resetAt:[0,1].map(i=>Number.isFinite(data.resetAt?.[i])&&data.resetAt[i]>=time&&data.resetAt[i]<=time+8*86400000?data.resetAt[i]:null)};
 }
+async function deliverConfig(tabId,config,complete){
+  if(ownTabs.has(tabId)) return;
+  try {
+    await chrome.tabs.sendMessage(tabId,{type:'usage-config-changed',config},{frameId:0});
+  } catch {
+    if(!config.enabled || !complete) return;
+    await chrome.scripting.executeScript({target:{tabId,frameIds:[0]},files:registeredFiles}).catch(()=>{});
+  }
+}
 async function broadcastConfig(){
   for(const p of builtInServices){
     const config=await safeConfig(p);
     const tabs=await chrome.tabs.query({url:[originPattern(p)]}).catch(()=>[]);
     const ids=new Set([...tabs.filter(t=>!t.incognito).map(t=>t.id),...[...knownUsageTabs].filter(([,id])=>id===p.id).map(([tabId])=>tabId)]);
-    for(const tabId of ids) if(!ownTabs.has(tabId)) chrome.tabs.sendMessage(tabId,{type:'usage-config-changed',config},{frameId:0}).catch(()=>{});
+    await Promise.all([...ids].map(tabId=>deliverConfig(tabId,config,tabs.some(tab=>tab.id===tabId && tab.status==='complete'))));
+
   }
 }
 function updateSecurity(){reconcilePermissions().then(broadcastConfig).catch(()=>{});}
@@ -69,6 +81,12 @@ chrome.storage.onChanged.addListener((changes,area)=>{
   }
   if(Object.keys(changes).some(k=>k===preferenceKey||builtInServices.some(p=>serviceKey(p.id)===k)))updateSecurity();
 });
-chrome.tabs.onUpdated.addListener((tabId,change)=>{if(change.status==='loading' && !ownTabs.has(tabId)) knownUsageTabs.delete(tabId);});
+chrome.tabs.onUpdated.addListener((tabId,change,tab)=>{
+  if(ownTabs.has(tabId) || tab.incognito) return;
+  if(change.status==='loading') knownUsageTabs.delete(tabId);
+  if(change.status!=='complete' || !tab.url?.startsWith('https://')) return;
+  const provider=providerFor(new URL(tab.url).origin);
+  if(provider) safeConfig(provider).then(config=>deliverConfig(tabId,config,true)).catch(()=>{});
+});
 chrome.tabs.onRemoved.addListener(tabId=>{tabRequest.delete(tabId);ownTabs.delete(tabId);knownUsageTabs.delete(tabId);chrome.storage.session.remove([recoveryStorage(tabId),ownedStorage(tabId)]).catch(()=>{});});
 updateSecurity();

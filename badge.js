@@ -210,18 +210,18 @@
       }
     }
   }
-  function compactLocation(anchor,w,h,requireSlot=false){
+  function compactLocation(anchor,w,h){
     const item=toolbarItem(anchor);
     if(item){
       slot.style.setProperty('--slot-width',(w+2)+'px');
       slot.style.setProperty('--slot-height',(h+4)+'px');
       if(slot.nextElementSibling!==item || slot.parentElement!==item.parentElement) item.before(slot);
       const r=slot.getBoundingClientRect();
-      if(r.left>=0 && r.right<=innerWidth && r.top>=0 && r.bottom<=90)
+      if(r.width>=w && r.height>=h && r.left>=0 && r.right<=innerWidth && r.top>=0 && r.bottom<=90)
         return {x:r.left+(r.width-w)/2,y:r.top+(r.height-h)/2};
     }
     if(slot.isConnected) slot.remove();
-    if(requireSlot) return null;
+
     // Header variants without a flex toolbar: use only an empty header gap.
     const boxes=[...document.querySelectorAll('button,a,input,[role="button"],[role="link"],h1,header span,[role="banner"] span')]
       .map(el=>el.getBoundingClientRect()).filter(r=>r.width && r.height && r.top<60 && r.bottom>0);
@@ -288,7 +288,7 @@
     let x=8, y=innerHeight-h-10;
     if(!compact && slot.isConnected) slot.remove();
     if(cornerPlacement || compact){
-      const point=cornerPlacement ? claudeHeaderLocation(w,h) : compactLocation(anchor,w,h,!!railProfile || !r);
+      const point=cornerPlacement ? claudeHeaderLocation(w,h) : compactLocation(anchor,w,h) ?? claudeHeaderLocation(w,h);
       host.style.visibility=point?'visible':'hidden';
       if(!point) {
         placement = 'no-room';
@@ -419,11 +419,14 @@
   function scan(){
     if (!enabled || !connected() || document.hidden) return;
     const onUsagePage = muse || (provider.id==='chatgpt' && /^\/settings\/usage\/?$/.test(location.pathname)) || (gemini ? /^(?:\/u\/\d+)?\/usage\/?$/.test(location.pathname) : location.pathname==='/settings/usage');
-    const ready = onUsagePage && !!globalThis.readVisiblePlanUsage?.();
+    const anchor=position();
+    let ready=false;
+    if(onUsagePage){
+      try { ready=!!globalThis.readVisiblePlanUsage?.(); } catch { /* The page may be replacing its usage view. */ }
+    }
     if(ready && !overviewReady && !busy){completionPending=true; readDashboardOnce=true;}
     overviewReady=ready;
     trackResponse();
-    const anchor=position();
     // Profile buttons can disappear or change labels on layout changes. Only an
     // explicit account marker is evidence of an account change. Never cache across documents.
     const accountPath=location.pathname.match(/^\/u\/\d+(?=\/|$)/)?.[0] || '';
@@ -509,14 +512,14 @@
     if (!connected()) return;
     const epoch = ++configEpoch;
     try {
-      const config = await chrome.runtime.sendMessage({type:'usage-config'});
+      const config = await requestBadgeUsage({type:'usage-config'},()=>epoch===configEpoch && connected());
       if (epoch === configEpoch && connected()) applyConfig(config);
     } catch (error) {
       if (isOutdatedUsageTab(error)) retire();
       else if (epoch === configEpoch && connected()) { /* transient worker failure: keep last enabled state */ }
     }
   }
-  chrome.runtime.onMessage.addListener((message,sender)=>{if(sender.id!==chrome.runtime.id)return;if(message?.type==='usage-config-changed'){configEpoch++;applyConfig(message.config);}else if(message?.type==='usage-history-cleared'){generation++;scope=crypto.randomUUID();samples=[null,null];lastCheck=Date.now();display();}});
+  chrome.runtime.onMessage.addListener((message,sender,reply)=>{if(sender.id!==chrome.runtime.id)return;if(message?.type==='usage-config-changed'){configEpoch++;applyConfig(message.config);reply({ok:true});}else if(message?.type==='usage-history-cleared'){generation++;scope=crypto.randomUUID();samples=[null,null];lastCheck=Date.now();display();}});
   await reloadConfig();
   if (!connected()) return;
   configInterval = setInterval(()=>{if(!document.hidden)reloadConfig();},30000);

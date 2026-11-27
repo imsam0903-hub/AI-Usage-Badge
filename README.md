@@ -1,4 +1,4 @@
-# AI Usage Badge (v1.9.4)
+# AI Usage Badge (v1.9.5)
 
 > **Check your AI usage limits and last check times at a glance — 100% local in your browser.**
 
@@ -40,7 +40,7 @@
 
 ## Installation (Chrome Developer Mode)
 
-1. Download or clone this repository (or extract `AI-Usage-Badge-v1.9.4-public-source.zip`).
+1. Download or clone this repository (or extract `AI-Usage-Badge-v1.9.5-public-source.zip`).
 2. Open `chrome://extensions` in Chrome (Chrome 102+ required).
 3. Enable **Developer mode** in the top-right corner.
 4. Click **Load unpacked** and select the root folder containing `manifest.json`.
@@ -79,9 +79,9 @@
 
 ---
 
-## Verification Notes (v1.9.4)
+## Verification Notes (v1.9.5)
 
-- Verified with Node.js syntax checks, manifest/locale/HTML reference checks, 9-language translation checks, and mock Chrome API / DOM tests (session recovery, timeout fallback, reset-time expiration, document isolation, and diagnostic field sanitization).
+- For v1.9.5, verified with Node.js syntax checks and the included regression tests (`node tests/badge.cjs`, `node tests/worker.cjs`). The broader v1.9.4 checks below remain historical (session recovery, timeout fallback, reset-time expiration, document isolation, and diagnostic field sanitization).
 - Note: Long-running live authenticated Chrome sessions across all provider UI updates and Chrome Web Store review are verified separately by end users/maintainers.
 
 ---
@@ -89,3 +89,8 @@
 ## License
 
 Licensed under the [MIT License](./LICENSE).
+
+
+## 1.9.5 개발 및 확인
+
+파일 수정 후 루트에서 `python build.py`로 배지 실행 파일을 생성합니다. 모의 검사는 `node tests/badge.cjs`와 `node tests/worker.cjs`로 실행합니다.

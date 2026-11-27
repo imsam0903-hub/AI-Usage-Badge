@@ -4,6 +4,12 @@ All notable changes to **AI Usage Badge** are documented in this file.
 
 ---
 
+## 1.9.5 배지 표시 복구
+- 사이트 접근을 허용하고 서비스를 켠 경우, 이미 열린 탭에도 배지를 연결합니다. 같은 문서에서는 한 번만 초기화합니다.
+- ChatGPT·Gemini에서 프로필이나 도구 모음 자리를 찾지 못하면 상단의 빈 공간을 확인합니다. 사용량을 읽기 전에 배지 위치부터 정합니다.
+- 설치된 확장의 동일한 경로에서 업데이트하면 기존 설정과 기록을 계속 사용합니다. 원복은 백업한 1.9.4 파일로 되돌린 뒤 확장 프로그램을 다시 로드합니다.
+- 검증 A/B 통과. Chromium 실행 환경의 소켓 제한으로 실제 브라우저(C), 로그인 계정(D), 장시간 사용(E)은 미검증입니다.
+
 ## [1.9.4] - 2026-11-27
 
 ### English — Retrieval Stability & Diagnostics Update
@@ -59,3 +65,4 @@ All notable changes to **AI Usage Badge** are documented in this file.
 ## [1.9.3] - Baseline
 
 - Initial baseline from `AI-Usage-Badge.zip` (Manifest V3) featuring floating usage badges, 9 UI languages, local usage dashboard (30-day history, forecast, heatmap, hourly chart), optional threshold/reset/reminder notifications, and custom manual service entries.
+
