@@ -1,0 +1,8 @@
+{
+  "extName": {
+    "message": "AI 使用量バッジ"
+  },
+  "extDescription": {
+    "message": "ChatGPT、Gemini、Claude、Muse の使用量と最終確認時刻を表示します。"
+  }
+}

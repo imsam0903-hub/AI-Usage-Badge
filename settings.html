@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AI 사용량 배지 설정</title>
+  <link rel="stylesheet" href="settings.css">
+  <script defer src="services.js"></script>
+  <script defer src="language.js"></script>
+  <script defer src="insights.js"></script>
+  <script defer src="recovery.js"></script>
+  <script defer src="settings.js"></script>
+</head>
+<body>
+  <main>
+    <header><img src="icon128.png" alt=""><h1><span data-text="title">AI 사용량 배지</span></h1><a class="head-link" href="dashboard.html" target="_blank" rel="noopener" data-text="dashboard">사용량 대시보드</a></header>
+    <div class="popup-language"><label for="language" data-text="language">언어</label><select id="language"><option value="system" data-text="system">System</option><option value="ko">한국어</option><option value="en">English</option><option value="ja">日本語</option><option value="zh">简体中文</option><option value="de">Deutsch</option><option value="fr">Français</option><option value="es">Español</option><option value="pt">Português</option><option value="ro">Română</option></select><small class="version"></small></div>
+    <p id="badge-status" aria-live="polite"></p>
+    <div class="settings-columns">
+      <section aria-labelledby="service-heading">
+        <h2 id="service-heading"><span data-text="services">내 AI 서비스</span></h2>
+        <div id="services"></div>
+        <div id="restore" hidden></div>
+      </section>
+      <form id="add">
+        <h2><span data-text="addService">AI 서비스 추가</span></h2>
+        <label><span data-text="name">서비스 이름</span><input name="name" required maxlength="40" placeholder="예: Claude"></label>
+        <label><span data-text="url">사이트 또는 사용량 페이지 주소</span><input name="url" type="url" required maxlength="1024" placeholder="https://"></label>
+        <p><span data-text="manualHelp">직접 추가한 서비스는 사용량을 입력해 관리할 수 있습니다.</span></p>
+        <button class="primary" type="submit"><span data-text="add">추가</span></button>
+      </form>
+    </div>
+    <details id="diagnostics">
+      <summary data-text="diagnostics">사용량 오류 진단</summary>
+      <p data-text="diagnosticPrivacy">로컬 진단 기록만 사용합니다.</p>
+      <div id="diagnostic-list" aria-live="polite"></div>
+      <button id="diagnostic-export" type="button" data-text="diagnosticExport">진단 기록 TXT 내보내기</button>
+    </details>
+    <p id="notice" role="status" aria-live="polite"></p>
+  </main>
+</body>
+</html>

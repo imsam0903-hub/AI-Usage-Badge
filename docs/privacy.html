@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Privacy Policy / 개인정보처리방침 — AI Usage Badge</title>
+  <link rel="icon" type="image/png" href="icon128.png">
+  <style>
+    :root {
+      --bg: #f7f8fb;
+      --surface: #ffffff;
+      --text: #141824;
+      --muted: #556075;
+      --border: #e3e7f0;
+      --accent: #2563eb;
+      --accent-soft: #eff4ff;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0d1117;
+        --surface: #161b22;
+        --text: #e6edf3;
+        --muted: #9aa5b5;
+        --border: #2b323d;
+        --accent: #60a5fa;
+        --accent-soft: #172554;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans KR", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.7;
+    }
+    .container { max-width: 820px; margin: 0 auto; padding: 24px 20px 64px; }
+    nav {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 16px; padding-bottom: 20px; border-bottom: 1px solid var(--border);
+    }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; text-decoration: none; color: inherit; }
+    .brand img { width: 28px; height: 28px; border-radius: 6px; }
+    .lang-btn {
+      border: 1px solid var(--border); background: var(--surface); color: var(--text);
+      padding: 6px 12px; border-radius: 8px; font-size: 0.86rem; font-weight: 600; cursor: pointer;
+    }
+    article {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 14px;
+      padding: 28px 26px; margin-top: 28px;
+    }
+    h1 { margin: 0 0 6px; font-size: 1.65rem; }
+    .meta { color: var(--muted); font-size: 0.9rem; margin: 0 0 24px; }
+    h2 { font-size: 1.15rem; margin: 26px 0 8px; }
+    p, li { color: var(--muted); }
+    ul { padding-left: 20px; }
+    code {
+      background: var(--accent-soft); color: var(--accent);
+      padding: 2px 6px; border-radius: 5px; font-size: 0.88em;
+    }
+    [data-lang="en"] { display: none; }
+    html.en [data-lang="ko"] { display: none; }
+    html.en [data-lang="en"] { display: initial; }
+    html.en article[data-lang="en"] { display: block; }
+    html.en article[data-lang="ko"] { display: none; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <nav>
+      <a class="brand" href="index.html">
+        <img src="icon128.png" alt="AI Usage Badge">
+        <span data-lang="ko">← AI 사용량 배지 홈</span>
+        <span data-lang="en">← AI Usage Badge Home</span>
+      </a>
+      <button class="lang-btn" id="toggle-lang" type="button">English</button>
+    </nav>
+
+    <article data-lang="ko">
+      <h1>개인정보처리방침</h1>
+      <p class="meta">최종 수정일: 2026-11-27 · 대상 버전: v1.9.4</p>
+      <p><strong>AI 사용량 배지(AI Usage Badge)</strong>는 외부 서버로 데이터를 전송하지 않고 사용자 브라우저 내부에서만 동작하는 로컬 우선(Local-first) Chrome 확장 프로그램입니다.</p>
+
+      <h2>1. 외부 서버 전송 없음</h2>
+      <ul>
+        <li>개발자 서버, 분석(Analytics), 원격 로깅 또는 외부 API 전송 기능을 일절 포함하지 않습니다.</li>
+        <li><code>manifest.json</code>의 Content Security Policy(<code>connect-src 'none'</code>, <code>script-src 'self'</code>)로 외부 네트워크 연결과 원격 코드 실행을 차단합니다.</li>
+      </ul>
+
+      <h2>2. 읽는 정보와 방식</h2>
+      <ul>
+        <li>사용자가 스위치를 켜고 사이트 권한을 허용한 공식 AI 사용량 화면(<code>chatgpt.com</code>, <code>gemini.google.com</code>, <code>claude.ai</code>, <code>muse.ai</code>)의 DOM에 렌더링된 잔여율·사용률 및 초기화 시각 텍스트만 읽습니다.</li>
+        <li>인증 토큰, 쿠키, 요청 헤더, 비밀번호, 계정 식별값(이메일 등)이나 대화 내용은 수집·저장하지 않습니다.</li>
+        <li>시크릿 모드는 비활성화(<code>"incognito": "not_allowed"</code>)되어 있습니다.</li>
+      </ul>
+
+      <h2>3. 브라우저 로컬 저장소</h2>
+      <ul>
+        <li><code>chrome.storage.local</code> (<code>TRUSTED_CONTEXTS</code>): 서비스 활성화 상태, 사용자 추가 서비스 이름/HTTPS 주소, 언어·테마·알림 설정 및 선택적 30일 사용량 기록(대시보드에서 언제든 끄거나 삭제 가능).</li>
+        <li><code>chrome.storage.session</code> (<code>TRUSTED_CONTEXTS</code>): 탭·문서별 임시 복구 캐시 및 최근 80개의 오류 진단 이벤트(시각, 서비스명, 단계, 고정 오류 코드, 소요 시간). 민감 정보는 포함되지 않으며 브라우저 종료 시 삭제됩니다.</li>
+      </ul>
+
+      <h2>4. 권한 사용 목적</h2>
+      <ul>
+        <li><code>storage</code>, <code>alarms</code>: 로컬 설정·기록 저장 및 선택적 주기 확인·알림 예약.</li>
+        <li><code>scripting</code>: 사용자가 허용한 사이트에만 콘텐츠 스크립트를 동적으로 등록.</li>
+        <li><code>notifications</code> (선택): 사용자가 임계치·초기화 알림을 켠 경우에만 브라우저 알림 표시.</li>
+      </ul>
+
+      <h2>5. 사용자 제어 및 삭제</h2>
+      <p>대시보드에서 언제든 사용 기록 저장을 끄거나 기록을 삭제할 수 있으며, <code>chrome://extensions</code>에서 사이트 권한을 철회하거나 확장 프로그램을 삭제해 모든 로컬 데이터를 즉시 제거할 수 있습니다.</p>
+    </article>
+
+    <article data-lang="en">
+      <h1>Privacy Policy</h1>
+      <p class="meta">Last updated: 2026-11-27 · Applies to v1.9.4</p>
+      <p><strong>AI Usage Badge</strong> is a local-first Chrome extension that operates strictly inside your browser without transmitting data to any external server.</p>
+
+      <h2>1. Zero External Data Transmission</h2>
+      <ul>
+        <li>The extension operates no developer backend, analytics, telemetry, or remote logging server.</li>
+        <li>Its Content Security Policy (<code>connect-src 'none'</code>, <code>script-src 'self'</code>) blocks outbound network connections and remote code execution.</li>
+      </ul>
+
+      <h2>2. What Data Is Read</h2>
+      <ul>
+        <li>When you enable a supported service (<code>chatgpt.com</code>, <code>gemini.google.com</code>, <code>claude.ai</code>, <code>muse.ai</code>) and grant host permission, the extension reads only the usage percentages and reset times rendered in the DOM of the official usage page.</li>
+        <li>It never collects, reads, or reconstructs authentication tokens, cookies, request headers, passwords, account identifiers, or chat text.</li>
+        <li>Incognito mode is disabled (<code>"incognito": "not_allowed"</code>).</li>
+      </ul>
+
+      <h2>3. Local Browser Storage</h2>
+      <ul>
+        <li><code>chrome.storage.local</code> (<code>TRUSTED_CONTEXTS</code>): Service toggles, custom HTTPS entries, language/theme/alert preferences, and optional 30-day usage history (which can be disabled or cleared anytime in the Dashboard).</li>
+        <li><code>chrome.storage.session</code> (<code>TRUSTED_CONTEXTS</code>): Temporary per-tab recovery values and up to 80 recent diagnostic events (timestamp, service, stage, fixed error code, duration) with no sensitive data, cleared when the browser session ends.</li>
+      </ul>
+
+      <h2>4. Permissions</h2>
+      <ul>
+        <li><code>storage</code> &amp; <code>alarms</code>: Save local settings/history and schedule optional periodic checks or alerts.</li>
+        <li><code>scripting</code>: Dynamically register content scripts only on enabled, user-approved sites.</li>
+        <li><code>notifications</code> (optional): Display browser alerts only when enabled by you.</li>
+      </ul>
+
+      <h2>5. User Control &amp; Deletion</h2>
+      <p>You can disable or clear 30-day history anytime in the Dashboard, revoke site permissions in <code>chrome://extensions</code>, or uninstall the extension to remove all local data.</p>
+    </article>
+  </div>
+
+  <script>
+    const root = document.documentElement;
+    const btn = document.getElementById('toggle-lang');
+    function setLang(lang) {
+      root.classList.toggle('en', lang === 'en');
+      root.lang = lang;
+      btn.textContent = lang === 'en' ? '한국어' : 'English';
+    }
+    btn.addEventListener('click', () => setLang(root.classList.contains('en') ? 'ko' : 'en'));
+    if (navigator.language && !navigator.language.startsWith('ko')) setLang('en');
+  </script>
+</body>
+</html>

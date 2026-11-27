@@ -1,0 +1,69 @@
+html {
+  /* Chrome sizes this popup from its document. A viewport-based cap can
+     keep it at the narrow initial popup width. */
+  width: 600px;
+  color-scheme: light;
+  font: 14px/1.45 system-ui, sans-serif;
+  color: #17251f;
+  background: #f7f9f6;
+}
+* { box-sizing: border-box; }
+body { margin: 0; width: 100%; }
+main { padding: 16px; }
+.settings-columns { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 16px; margin-top: 14px; align-items: start; }
+#add { min-width: 0; padding: 12px; background: #edf3ee; border: 1px solid #dce5df; border-radius: 10px; }
+header { display: flex; align-items: center; gap: 10px; border-bottom: 1px solid #dce5df; padding-bottom: 12px; }
+header img { width: 28px; height: 28px; }
+h1 { font-size: 17px; margin: 0; }
+h2 { font-size: 14px; margin: 0 0 8px; }
+p { margin: 6px 0; color: #49584f; font-size: 12px; }
+#services { display: grid; gap: 8px; }
+article { padding: 9px; border: 1px solid #dce5df; border-radius: 10px; background: white; }
+.row { display: flex; align-items: center; gap: 8px; }
+.row strong { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+label { display: block; }
+.row label { flex: none; display: inline-flex; white-space: nowrap; align-items: center; gap: 3px; }
+input:not([type="checkbox"]) { width: 100%; border: 1px solid #a5b5ac; padding: 6px; border-radius: 6px; font: inherit; }
+#add label { margin-bottom: 6px; }
+button { font: inherit; cursor: pointer; color: inherit; background: white; border: 1px solid #a5b5ac; border-radius: 6px; padding: 4px 8px; }
+.row button { flex: none; white-space: nowrap; }
+button.primary { background: #164b38; border-color: #164b38; color: white; }
+a { color: #195b43; }
+#restore:not([hidden]) { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+.manual { display: flex; align-items: end; gap: 6px; margin-top: 7px; }
+.manual label { flex: 1; font-size: 12px; }
+.manual button { white-space: nowrap; }
+#notice:empty { display: none; }
+
+:root {
+  --page:#f7f9f6; --ink:#17251f; --sub:#49584f; --paper:#fff;
+  --border:#dce5df; --field:#a5b5ac; --soft:#edf3ee; --link:#195b43;
+}
+:root[data-theme="dark"] {
+  color-scheme:dark;
+  --page:#141d19; --ink:#eef5ee; --sub:#b0c1b7; --paper:#1e2a24;
+  --border:#3b4c42; --field:#61776a; --soft:#24342c; --link:#a9dfbd;
+}
+@media (prefers-color-scheme:dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme:dark;
+    --page:#141d19; --ink:#eef5ee; --sub:#b0c1b7; --paper:#1e2a24;
+    --border:#3b4c42; --field:#61776a; --soft:#24342c; --link:#a9dfbd;
+  }
+}
+html { color:var(--ink); background:var(--page); }
+header { border-color:var(--border); }
+article { background:var(--paper); border-color:var(--border); }
+#add { background:var(--soft); border-color:var(--border); }
+p { color:var(--sub); }
+button, input:not([type="checkbox"]), select { background:var(--paper); color:var(--ink); border-color:var(--field); }
+button.primary { color:white; background:#164b38; }
+a { color:var(--link); }
+.head-link { margin-left:auto; text-align:right; }
+
+[data-reading] > div { display:flex; justify-content:space-between; gap:8px; }
+[data-reading] { margin-block:6px; }
+
+.popup-language{display:flex;align-items:center;gap:8px;margin:10px 0;padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:var(--paper)}.popup-language label{font-weight:600}.popup-language select{font:inherit;border:1px solid var(--field);border-radius:6px;padding:5px 9px;min-width:160px;max-width:70%}.version{margin-left:auto;color:var(--sub);font-size:11px}.row{flex-wrap:wrap}button:focus-visible,select:focus-visible,a:focus-visible{outline:2px solid #168b79;outline-offset:2px}header h1{min-width:0;overflow-wrap:anywhere}.head-link{max-width:45%;overflow-wrap:anywhere}.row button{white-space:normal}select{max-width:100%}
+
+#diagnostics{margin-top:12px;border:1px solid #9995;border-radius:8px;padding:9px}#diagnostics summary{cursor:pointer;font-weight:600}#diagnostics p{font-size:12px;overflow-wrap:anywhere}#diagnostic-export{margin-top:4px}

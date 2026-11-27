@@ -1,0 +1,8 @@
+{
+  "extName": {
+    "message": "AI 사용량 배지"
+  },
+  "extDescription": {
+    "message": "ChatGPT, Gemini, Claude 및 Muse의 사용량과 마지막 확인 시각을 확인하세요."
+  }
+}

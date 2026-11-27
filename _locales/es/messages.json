@@ -1,0 +1,8 @@
+{
+  "extName": {
+    "message": "Indicador de uso de IA"
+  },
+  "extDescription": {
+    "message": "Consulta y registra localmente el uso de servicios de IA compatibles."
+  }
+}

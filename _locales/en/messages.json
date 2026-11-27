@@ -1,0 +1,8 @@
+{
+  "extName": {
+    "message": "AI Usage Badge"
+  },
+  "extDescription": {
+    "message": "View usage and the last check time for ChatGPT, Gemini, Claude and Muse."
+  }
+}

@@ -1,0 +1,61 @@
+# Changelog / 변경 내역
+
+All notable changes to **AI Usage Badge** are documented in this file.
+
+---
+
+## [1.9.4] - 2026-11-27
+
+### English — Retrieval Stability & Diagnostics Update
+
+- **ChatGPT Official Usage Page Reader**
+  - Removed direct calls to the private `/backend-api/wham/usage` endpoint that previously caused HTTP `401` errors.
+  - Now reads only the values rendered on the official usage settings page (`/settings/usage?tab=overview`) without collecting tokens, cookies, reconstructing auth headers, or bypassing security controls.
+  - Clarified in the badge description that ChatGPT's official usage screen reflects shared limits across Work, Codex, Workspace Agents, and Excel rather than standard chat message limits.
+- **Tab & Session Recovery**
+  - Reads directly from an already-open usage page when available; otherwise opens an inactive lookup tab when needed, limiting duplicate lookups per service and window.
+  - Preserves user-activated lookup tabs instead of auto-closing them; tabs navigated to a different domain remain open safely.
+  - Stores valid readings per tab/document in `chrome.storage.session` so values survive service worker restarts on the same document.
+  - On partial success or failure, retains each limit's previous reading and actual measurement timestamp as a previous record; discards values older than 24 hours or past their reset time. Never logs cached values as new measurements.
+- **Account & Document Isolation**
+  - Prevents resetting values when profile buttons temporarily disappear or UI labels change.
+  - Isolates recovery caches on explicit email/account path changes, logout detection, or document replacement without reusing caches across new documents/tabs when no reliable account identifier is present.
+- **Refresh Cadence & Retry Backoff**
+  - ~5-minute automatic refresh for visible tabs, with `1m -> 2m -> 5m` retry backoff on failure when visible.
+  - Muse maintains automatic lookup when its settings page is open and manual settings opening on user request.
+  - Post-response refresh respects automatic lookup cooldowns; manual `Refresh now` bypasses normal cache and auto-refresh limits (queuing one follow-up lookup if a request is already in flight without force-canceling or duplicating).
+- **Parser & Diagnostics**
+  - Preserved existing Gemini/Claude parsers with shared error recovery; improved Muse explicit usage/remaining text parsing without estimating missing numbers.
+  - Added **Usage Error Diagnostics** (`사용량 오류 진단`) in the popup footer with TXT export, storing up to 80 session events (timestamp, service, stage, fixed error code, duration) with zero account identifiers, tokens, cookies, chat text, headers, or raw responses.
+- **Permissions**
+  - No permission changes: `storage`, `alarms`, `scripting`, optional `notifications`, and optional access to the 4 built-in AI sites only.
+
+### 한국어 — 조회 안정성 개선 및 진단 기능 추가
+
+- **ChatGPT 공식 사용량 화면 조회 전환**
+  - 기존 HTTP `401` 오류를 일으키던 비공개 `/backend-api/wham/usage` 직접 호출을 제거했습니다.
+  - 공식 설정 사용량 화면(`/settings/usage?tab=overview`)에 렌더링된 수치만 읽으며, 토큰·쿠키 수집, 인증 헤더 재구성, 보안 우회를 수행하지 않습니다.
+  - ChatGPT 공식 설정 화면의 한도가 일반 Chat 메시지 한도가 아닌 Work·Codex·워크스페이스 에이전트·Excel 공유 사용 한도임을 배지 설명에 명시했습니다.
+- **탭 조회 및 세션 복구 개선**
+  - 현재 사용량 페이지가 열려 있으면 해당 문서에서 직접 읽고, 다른 페이지에서는 필요 시 비활성 조회 탭을 열며 동일 서비스·창의 중복 조회를 제한합니다.
+  - 사용자가 활성화한 조회 탭이나 다른 도메인으로 이동한 탭은 자동 종료하지 않습니다.
+  - 정상 수치를 `chrome.storage.session`에 탭·문서별로 보관하여 서비스 워커 재시작 후에도 동일 문서에서 복구합니다.
+  - 실패 또는 부분 성공 시 각 한도별 기존 수치와 실제 측정 시각을 이전 기록으로 유지하며, 초기화 시각이 지났거나 24시간 이상 지난 값은 현재 배지 수치로 사용하지 않습니다.
+- **계정 및 문서 격리**
+  - 프로필 버튼이 일시적으로 사라지거나 UI 문구가 바뀌어도 값을 초기화하지 않습니다.
+  - 명시적인 이메일/계정 경로 변경, 로그아웃 감지, 문서 교체 시 복구 캐시를 분리하며, 확실한 계정 구분값이 없으면 새 문서·다른 탭에 캐시를 재사용하지 않습니다.
+- **자동 갱신 주기 및 재시도 정책**
+  - 가시 탭 일반 자동 갱신 약 5분, 실패 시 `1분 → 2분 → 5분` 간격 재시도(뷰가 보이는 경우)를 적용했습니다.
+  - Muse는 설정 화면이 열려 있을 때 자동 조회하며, 사용자 요청 시 기존 수동 설정 열기 방식을 유지합니다.
+  - 답변 종료 후 갱신은 자동 조회 간격 제한을 따르며, 사용자 수동 갱신(`지금 갱신`)은 정상 캐시·자동 제한을 건너뜁니다(진행 중 클릭 시 완료 후 1회 추가 조회).
+- **파서 및 오류 진단**
+  - Gemini/Claude 기존 파서를 유지하고 공통 오류 복구를 적용했으며, Muse의 명시적 사용률·잔여율 문구 처리를 개선했습니다(숫자 미표시 시 추정하지 않음).
+  - 팝업 하단에 **사용량 오류 진단** 패널 및 TXT 내보내기를 추가했습니다. 브라우저 세션에 최근 80개 이벤트(시각·서비스·단계·고정 오류 코드·소요 시간)만 저장하며 민감 정보는 포함하지 않습니다.
+- **권한**
+  - 권한 변경 없음: `storage`, `alarms`, `scripting`, 선택 `notifications`, 기존 4개 사이트 선택 접근만 사용합니다.
+
+---
+
+## [1.9.3] - Baseline
+
+- Initial baseline from `AI-Usage-Badge.zip` (Manifest V3) featuring floating usage badges, 9 UI languages, local usage dashboard (30-day history, forecast, heatmap, hourly chart), optional threshold/reset/reminder notifications, and custom manual service entries.
