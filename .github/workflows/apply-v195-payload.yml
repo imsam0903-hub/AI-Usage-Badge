@@ -1,0 +1,56 @@
+name: Apply staged v1.9.5 source payload
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - ".release-payload/v1.9.5/**"
+      - ".github/workflows/apply-v195-payload.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Apply source files and run regression tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          parts=(.release-payload/v1.9.5/part-*.b64)
+          if [[ "${#parts[@]}" -ne 12 ]]; then
+            echo "Expected 12 staged payload parts; found ${#parts[@]}." >&2
+            exit 1
+          fi
+          cat "${parts[@]}" | base64 --decode > /tmp/ai-usage-badge-v1.9.5.tar.gz
+          tar -tzf /tmp/ai-usage-badge-v1.9.5.tar.gz >/dev/null
+          tar -xzf /tmp/ai-usage-badge-v1.9.5.tar.gz -C .
+          rm -rf .release-payload/v1.9.5
+
+          python build.py
+          node --check background.js
+          node --check badge-entry.js
+          node --check badge.js
+          node --check language.js
+          node --check security.js
+          node tests/badge.cjs
+          node tests/worker.cjs
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "No source changes to commit."
+            exit 0
+          fi
+          git commit -m "Publish AI Usage Badge v1.9.5 source"
+          git push origin HEAD:main
