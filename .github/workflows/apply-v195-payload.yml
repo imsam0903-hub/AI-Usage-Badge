@@ -31,7 +31,7 @@ jobs:
             echo "Expected 12 staged payload parts; found ${#parts[@]}." >&2
             exit 1
           fi
-          cat "${parts[@]}" | base64 --decode > /tmp/ai-usage-badge-v1.9.5.tar.gz
+          cat "${parts[@]}" > /tmp/ai-usage-badge-v1.9.5.tar.gz
           tar -tzf /tmp/ai-usage-badge-v1.9.5.tar.gz >/dev/null
           tar -xzf /tmp/ai-usage-badge-v1.9.5.tar.gz -C .
           rm -rf .release-payload/v1.9.5
