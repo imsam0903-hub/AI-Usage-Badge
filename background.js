@@ -165,7 +165,7 @@ async function requestUsage(page,sender,msg,provider,scope,profile,guard){
     if(!guard())return {reason:'deferred'};
     await logDiagnostic(provider.id,visible?'visible':'lookup',reason,Date.now()-start);
     if(!guard())return {reason:'deferred'};
-    if(clean){await updateUsageInsights(provider.id,clean,profile||scope,sender.tab,scope).catch(()=>{});}
+    if(clean){await updateUsageInsights(provider.id,clean,profile||scope,sender.tab,scope).catch(()=>logDiagnostic(provider.id,'history-write','failed'));}
     else await markLatestStale(provider.id,tabId,scope).catch(()=>{});
     if(guard())await badgeFromState(tabId,provider,state,fresh,guard).catch(()=>{});
     return responseFor(state,fresh,reason);
@@ -188,6 +188,35 @@ chrome.runtime.onMessage.addListener((msg,sender,reply)=>{
       salt=crypto.randomUUID();
       for(const tabId of knownUsageTabs.keys())await chrome.tabs.sendMessage(tabId,{type:'usage-history-cleared'},{frameId:0}).catch(()=>{});
     }).then(()=>reply({ok:true}),()=>reply({ok:false}));return true;
+  }
+  if(msg?.type==='dashboard-refresh' && sender.id===chrome.runtime.id && sender.url===chrome.runtime.getURL('dashboard.html')){
+    (async()=>{
+      await secureReady;
+      const provider=builtInServices.find(p=>p.id===msg.providerId);
+      if(!provider)return {ok:false,reason:'failed'};
+      const config=await safeConfig(provider);
+      if(!config.enabled)return {ok:false,reason:'disabled'};
+      const tabs=await chrome.tabs.query({url:[originPattern(provider)]}).catch(()=>[]);
+      const openTabs=tabs.filter(t=>!t.incognito && !ownTabs.has(t.id) && Number.isInteger(t.id));
+      for(const tab of openTabs){
+        const res=await chrome.tabs.sendMessage(tab.id,{type:'trigger-usage-refresh'},{frameId:0}).catch(()=>null);
+        if(res?.ok){await delay(900);return {ok:true,reason:'ok'};}
+      }
+      if(provider.id==='muse')return {ok:false,reason:'museRead'};
+      const targetTab=sender.tab || (await chrome.tabs.query({active:true,currentWindow:true}))[0];
+      if(!targetTab)return {ok:false,reason:'tabCreate'};
+      const start=Date.now();
+      const data=await collect(officialUsageUrl(provider.id,new URL(provider.url)),targetTab,provider,()=>true);
+      const clean=sanitizeReading(data);
+      const reason=clean?(clean.values.every(Number.isFinite)?'ok':'partial'):recoveryCode(data?.reason);
+      await logDiagnostic(provider.id,'lookup',reason,Date.now()-start);
+      if(clean){
+        const scope=crypto.randomUUID();
+        await updateUsageInsights(provider.id,clean,scope,targetTab,scope).catch(()=>logDiagnostic(provider.id,'history-write','failed'));
+        return {ok:true,reason};
+      }
+      return {ok:false,reason};
+    })().then(reply,()=>reply({ok:false,reason:'connection'}));return true;
   }
   if(!['auto-usage','visible-usage','clear-usage-badge','usage-client-error'].includes(msg?.type))return;
   const provider=trustedProvider(sender);if(!provider)return;

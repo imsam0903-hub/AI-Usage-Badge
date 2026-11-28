@@ -519,7 +519,7 @@
       else if (epoch === configEpoch && connected()) { /* transient worker failure: keep last enabled state */ }
     }
   }
-  chrome.runtime.onMessage.addListener((message,sender,reply)=>{if(sender.id!==chrome.runtime.id)return;if(message?.type==='usage-config-changed'){configEpoch++;applyConfig(message.config);reply({ok:true});}else if(message?.type==='usage-history-cleared'){generation++;scope=crypto.randomUUID();samples=[null,null];lastCheck=Date.now();display();}});
+  chrome.runtime.onMessage.addListener((message,sender,reply)=>{if(sender.id!==chrome.runtime.id)return;if(message?.type==='usage-config-changed'){configEpoch++;applyConfig(message.config);reply({ok:true});}else if(message?.type==='usage-history-cleared'){generation++;scope=crypto.randomUUID();samples=[null,null];lastCheck=Date.now();display();}else if(message?.type==='trigger-usage-refresh'){if(enabled){check(true,true);reply({ok:true});}else reply({ok:false,reason:'disabled'});}});
   await reloadConfig();
   if (!connected()) return;
   configInterval = setInterval(()=>{if(!document.hidden)reloadConfig();},30000);

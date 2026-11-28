@@ -1,4 +1,15 @@
-# AI Usage Badge (v1.9.5)
+# AI Usage Badge (v1.9.7)
+
+## 1.9.7 Dashboard Refresh & UI Improvements
+- Added direct refresh and official usage-page shortcuts to the dashboard.
+- Added optional host-permission checks and one-click permission prompts.
+- Added custom services to the dashboard and fixed the observations localization-key collision.
+
+## 1.9.6 Usage Analysis Improvements
+- 세션은 최근 1시간, 주간은 최근 24시간의 실측값으로 분석합니다. 같은 주기에 5분 이상 걸친 관측과 한 번 이상의 증가가 필요합니다.
+- 시간대 그래프는 증가를 확인한 시각을 기준으로 합니다. 긴 공백이 여러 시간대에 걸치면 증가량을 특정 시간에 배정하지 않습니다. Muse는 주간 관측값을 사용합니다.
+- 계정을 확인할 수 없는 페이지의 이력은 문서별로 구분합니다. 기록 형식은 하위 호환되며 설정 및 기존 기록을 그대로 사용합니다.
+
 
 > **Check your AI usage limits and last check times at a glance — 100% local in your browser.**
 
@@ -24,7 +35,7 @@
   - 30-day daily peak usage heatmap & hourly usage increase breakdown
   - Light / Dark / System theme support
   - Optional notifications (90% threshold, scheduled reset, <30 min session estimate, hourly reminder)
-- **9 UI Languages**: Korean (`ko`), English (`en`), Japanese (`ja`), Simplified Chinese (`zh_CN`), German (`de`), French (`fr`), Spanish (`es`), Portuguese (`pt_BR`, `pt_PT`), and Romanian (`ro`).
+- **10 UI Languages**: Korean (`ko`), English (`en`), Japanese (`ja`), Simplified Chinese (`zh_CN`), German (`de`), French (`fr`), Spanish (`es`), Portuguese (`pt_BR`, `pt_PT`), and Romanian (`ro`).
 - **Usage Error Diagnostics**: Built-in diagnostic viewer and TXT exporter in the popup (`settings.html`) storing only the last 80 session events (timestamp, service, stage, fixed error code, duration).
 
 ---
@@ -40,7 +51,7 @@
 
 ## Installation (Chrome Developer Mode)
 
-1. Download or clone this repository (or extract `AI-Usage-Badge-v1.9.5-public-source.zip`).
+1. Download or clone this repository (or extract `AI-Usage-Badge-v1.9.7-public-source.zip`).
 2. Open `chrome://extensions` in Chrome (Chrome 102+ required).
 3. Enable **Developer mode** in the top-right corner.
 4. Click **Load unpacked** and select the root folder containing `manifest.json`.
@@ -65,7 +76,7 @@
 ├── recovery.js            # Session recovery helpers
 ├── tracking.js            # Local 30-day usage history & observation tracking
 ├── insights.js            # Forecast, heatmap, and hourly insight calculations
-├── language.js            # 9-language localization dictionary
+├── language.js            # 10-language localization dictionary
 ├── settings.html/css/js   # Extension popup & diagnostics exporter
 ├── dashboard.html/css/js  # Full-page usage dashboard
 ├── _locales/              # Chrome Web Store extension metadata translations
@@ -79,9 +90,9 @@
 
 ---
 
-## Verification Notes (v1.9.5)
+## Verification Notes (v1.9.7)
 
-- For v1.9.5, verified with Node.js syntax checks and the included regression tests (`node tests/badge.cjs`, `node tests/worker.cjs`). The broader v1.9.4 checks below remain historical (session recovery, timeout fallback, reset-time expiration, document isolation, and diagnostic field sanitization).
+- Verified with Node.js syntax checks, manifest/locale/HTML reference checks, 10-language translation checks, and mock Chrome API / DOM tests (session recovery, timeout fallback, reset-time expiration, document isolation, and diagnostic field sanitization).
 - Note: Long-running live authenticated Chrome sessions across all provider UI updates and Chrome Web Store review are verified separately by end users/maintainers.
 
 ---

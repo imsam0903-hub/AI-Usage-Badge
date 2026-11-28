@@ -37,14 +37,15 @@ async function updateUsageInsights(service, data, profile, tab, scope) {
     const group = await accountGroup(service, profile, tab, track);
     const at = Number.isFinite(data.time) ? data.time : Date.now();
     const point = {
-      at, group, used,
+      at, group, used, documentOnly:profile === scope,
       resets:[0,1].map(i => typeof data.resets?.[i] === 'string' ? data.resets[i].slice(0,100) : null),
       resetAt:[0,1].map(i => Number.isFinite(data.resetAt?.[i]) && data.resetAt[i] >= at && data.resetAt[i] < at + 8*dayMs ? data.resetAt[i] : null)
     };
     const latest = (await chrome.storage.session.get(latestKey))[latestKey] || {};
-    if (latest[service]?.at > at) return;
-    latest[service] = {...point,tabId:tab.id,scope,stale:false};
-    await chrome.storage.session.set({[latestKey]:latest});
+    if (!(latest[service]?.at > at)) {
+      latest[service] = {...point,tabId:tab.id,scope,stale:false};
+      await chrome.storage.session.set({[latestKey]:latest});
+    }
     if (track) {
       const history = (await chrome.storage.local.get(historyKey))[historyKey] || {};
       const list = (history[service] || []).filter(p => p.at >= at - historyRetention);

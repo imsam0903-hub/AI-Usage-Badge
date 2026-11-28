@@ -1,6 +1,6 @@
 # Privacy Policy / 개인정보처리방침
 
-*Last updated / 최종 수정일: 2026-11-27 (v1.9.5)*
+*Last updated / 최종 수정일: 2026-11-29 (v1.9.7)*
 
 ---
 
