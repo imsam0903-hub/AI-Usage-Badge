@@ -677,9 +677,11 @@ html.dashboard-page {
 .heatmap .level-3, .swatch.level-3 { background: var(--hm-3); color: #ffffff; }
 .heatmap .level-4, .swatch.level-4 { background: var(--hm-4); color: #ffffff; }
 .heatmap .missing { background: var(--dash-muted-bg); color: var(--sub); }
+:root[data-theme="dark"] .heatmap .level-2 { color: #f2fbf7; }
 :root[data-theme="dark"] .heatmap .level-3,
 :root[data-theme="dark"] .heatmap .level-4 { color: #0c231a; }
 @media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .heatmap .level-2 { color: #f2fbf7; }
   :root:not([data-theme="light"]) .heatmap .level-3,
   :root:not([data-theme="light"]) .heatmap .level-4 { color: #0c231a; }
 }

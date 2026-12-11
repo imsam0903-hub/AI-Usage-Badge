@@ -2,6 +2,101 @@
 (() => {
   const periods = [/5[\s-]*(?:시간|hours?|hr?s?\b)|five[- ]hours?/i, /주간|일주일|1\s*주|주\s*단위|weekly|week\b/i];
   const localTime=new Intl.DateTimeFormat(undefined,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
+  const monthNames = {jan:0,feb:1,mar:2,apr:3,may:4,jun:5,jul:6,aug:7,sep:8,oct:9,nov:10,dec:11};
+  const weekdayNames = {sun:0,mon:1,tue:2,wed:3,thu:4,fri:5,sat:6,'일':0,'월':1,'화':2,'수':3,'목':4,'금':5,'토':6};
+  function parseClockTime(text) {
+    const ko = text.match(/(오전|오후)\s*(\d{1,2})\s*(?::|시)\s*(\d{1,2})?/);
+    if (ko) {
+      let h = Number(ko[2]), m = Number(ko[3] || 0);
+      if (h >= 0 && h <= 23 && m >= 0 && m <= 59) {
+        if (ko[1] === '오후' && h < 12) h += 12;
+        if (ko[1] === '오전' && h === 12) h = 0;
+        return {h, m};
+      }
+    }
+    const en12 = text.match(/\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b/i);
+    if (en12) {
+      let h = Number(en12[1]), m = Number(en12[2] || 0);
+      if (h >= 1 && h <= 12 && m >= 0 && m <= 59) {
+        const pm = en12[3].toLowerCase() === 'pm';
+        if (pm && h < 12) h += 12;
+        if (!pm && h === 12) h = 0;
+        return {h, m};
+      }
+    }
+    const h24 = text.match(/\b([01]?\d|2[0-3]):([0-5]\d)\b/);
+    if (h24) return {h: Number(h24[1]), m: Number(h24[2])};
+    return null;
+  }
+  function parseResetTimestamp(raw, now = Date.now()) {
+    if (typeof raw !== 'string') return null;
+    const text = raw.trim();
+    if (!text) return null;
+    const maxHorizon = 8 * 86400000;
+    const valid = ts => Number.isFinite(ts) && ts > now && ts < now + maxHorizon ? ts : null;
+
+    // 1. Relative durations (Korean & English)
+    const koRel = text.match(/((?:\d+\s*(?:일|시간|분|초)\s*)+)(?:후|뒤|남음)/);
+    if (koRel) {
+      const units = {'일':86400,'시간':3600,'분':60,'초':1};
+      const sec = [...koRel[1].matchAll(/(\d+)\s*(일|시간|분|초)/g)].reduce((s,m)=>s+Number(m[1])*units[m[2]],0);
+      if (sec > 0) return valid(now + sec * 1000);
+    }
+    const enRel = text.match(/(?:\bin\s+)((?:\d+\s*(?:days?|hours?|hrs?|minutes?|mins?|seconds?|secs?|[dhms]\b)\s*[, ]*)+)/i);
+    if (enRel) {
+      const units = {d:86400,h:3600,m:60,s:1};
+      const sec = [...enRel[1].matchAll(/(\d+)\s*([dhms])[a-z]*/gi)].reduce((s,m)=>s+Number(m[1])*units[m[2].toLowerCase()],0);
+      if (sec > 0) return valid(now + sec * 1000);
+    }
+
+    const clock = parseClockTime(text);
+    const base = new Date(now);
+
+    // 2. Explicit month + day (Korean or English)
+    const koDate = text.match(/(?:(\d{4})년\s*)?(\d{1,2})월\s*(\d{1,2})일/);
+    const enDate = text.match(/\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?(?:,?\s*(\d{4}))?\b/i);
+    if (koDate || enDate) {
+      const year = Number((koDate ? koDate[1] : enDate[3]) || base.getFullYear());
+      const month = koDate ? Number(koDate[2]) - 1 : monthNames[enDate[1].toLowerCase().slice(0,3)];
+      const day = Number(koDate ? koDate[3] : enDate[2]);
+      if (month >= 0 && month <= 11 && day >= 1 && day <= 31) {
+        const d = new Date(year, month, day, clock ? clock.h : 0, clock ? clock.m : 0, 0, 0);
+        if (!(koDate ? koDate[1] : enDate[3]) && d.getTime() < now - 12 * 3600000) d.setFullYear(year + 1);
+        return valid(d.getTime());
+      }
+    }
+
+    // 3. Today / Tomorrow
+    if (/내일|tomorrow/i.test(text)) {
+      const d = new Date(base.getFullYear(), base.getMonth(), base.getDate() + 1, clock ? clock.h : 0, clock ? clock.m : 0, 0, 0);
+      return valid(d.getTime());
+    }
+    if (/오늘|today/i.test(text) && clock) {
+      const d = new Date(base.getFullYear(), base.getMonth(), base.getDate(), clock.h, clock.m, 0, 0);
+      return valid(d.getTime());
+    }
+
+    // 4. Weekday (e.g. Claude "Thu 10:00 AM", "목요일 오전 10:00")
+    const enDay = text.match(/\b(sun|mon|tue|wed|thu|fri|sat)[a-z]*\b/i);
+    const koDay = text.match(/(일|월|화|수|목|금|토)(?:요일)?(?=\s|$|에|까지|,)/);
+    if (enDay || koDay) {
+      const target = enDay ? weekdayNames[enDay[1].toLowerCase().slice(0,3)] : weekdayNames[koDay[1]];
+      if (Number.isInteger(target)) {
+        let diff = (target - base.getDay() + 7) % 7;
+        const d = new Date(base.getFullYear(), base.getMonth(), base.getDate() + diff, clock ? clock.h : 0, clock ? clock.m : 0, 0, 0);
+        if (d.getTime() <= now) d.setDate(d.getDate() + 7);
+        return valid(d.getTime());
+      }
+    }
+
+    // 5. Time only (e.g. Gemini "오후 11:20", "11:20 PM")
+    if (clock) {
+      const d = new Date(base.getFullYear(), base.getMonth(), base.getDate(), clock.h, clock.m, 0, 0);
+      if (d.getTime() <= now - 60000) d.setDate(d.getDate() + 1);
+      return valid(d.getTime());
+    }
+    return null;
+  }
   function resetLabel(ms){
     const date=new Date(ms);
     return Number.isFinite(date.getTime()) && ms>0 ? localTime.format(date) : null;
@@ -45,6 +140,10 @@
           resetAt[index]=Date.parse(stamp);
           resets[index]=resetLabel(resetAt[index]);
         }
+        if(!resetAt[index]) {
+          const parsed=parseResetTimestamp(s);
+          if(parsed){resetAt[index]=parsed;resets[index]=resetLabel(parsed);}
+        }
       }
     }
     return {values:found.map(values => values.size === 1 ? [...values][0] : null),resets,resetAt};
@@ -85,6 +184,7 @@
       if (ko || en) resets[i] = (ko || en)[1].trim().replace(/\s+/g,' ');
       const stamp = el.querySelector('time[datetime]')?.getAttribute('datetime');
       if (stamp && /(?:Z|[+-]\d\d:\d\d)$/i.test(stamp)) resetAt[i] = Date.parse(stamp);
+      else if (resets[i]) resetAt[i] = parseResetTimestamp(resets[i]);
     }
     return {values,resets,resetAt,note:values.some(Number.isFinite) ? 'Gemini 사용량 화면에서 확인했습니다.' : '현재 사용량과 주간 한도 카드를 읽지 못했습니다.'};
   }
@@ -116,6 +216,7 @@
             .reduce((sum,match)=> sum + Number(match[1]) * (units[match[2]] || units[match[2].toLowerCase()[0]] || 0),0);
           if (seconds > 0) resetAt[index] = Date.now()+seconds*1000;
         }
+        if (!resetAt[index] && reset) resetAt[index] = parseResetTimestamp(reset);
         break;
       }
     }
@@ -137,7 +238,9 @@
       const amount = /남음|잔여|remaining|left/i.test(matches[0][2]) ? +(100-percent).toFixed(2) : percent;
       if (amount < 0 || amount > 100) return false;
       const date = reset?.match(/\d{1,2}월\s*\d{1,2}일/);
-      readings.set(amount,date?.[0] || reset?.trim().slice(0,100) || null);
+      const stamp = card.querySelector?.('time[datetime]')?.getAttribute('datetime');
+      const parsedAt = stamp && /(?:Z|[+-]\d\d:\d\d)$/i.test(stamp) ? Date.parse(stamp) : parseResetTimestamp(reset || '');
+      readings.set(amount, {label: date?.[0] || reset?.trim().slice(0,100) || null, at: parsedAt || null});
       return true;
     }
     for (const heading of root.querySelectorAll('h1,h2,h3,h4,[role="heading"],div,p,span,label')) {
@@ -150,8 +253,8 @@
       }
     }
     if (readings.size !== 1) return null;
-    const [amount,reset] = readings.entries().next().value;
-    return {values:[null,amount],resets:[null,reset],resetAt:[null,null],time:Date.now()};
+    const [amount,resetInfo] = readings.entries().next().value;
+    return {values:[null,amount],resets:[null,resetInfo.label],resetAt:[null,resetInfo.at],time:Date.now()};
   }
   const museDialogSelector = 'dialog[open],[role="dialog"],[aria-modal="true"],[role="menu"],[popover]:popover-open';
   function openMusePanels() {
@@ -192,6 +295,7 @@
       }
     }
   };
+  globalThis.__parseResetTimestamp = parseResetTimestamp;
   globalThis.readVisiblePlanUsage = () => {
     if(location.origin==='https://muse.ai') return readMuse();
     const gemini = location.origin==='https://gemini.google.com';
@@ -208,7 +312,7 @@
     if(message.type!=='read-usage') return;
     const google = location.hostname === 'gemini.google.com';
     if (!google && !/(?:^|[\/#])(?:settings[\/#]+(?:usage|billing)|usage)(?:[/?#]|$)/i.test(location.pathname+location.hash)) {
-      reply({note:'사용량 페이지가 다른 화면으로 연결되었습니다.'}); return;
+      reply({reason:'wrongPage'}); return;
     }
     if (location.origin==='https://claude.ai') {
       reply(readClaude(document.querySelector('main,[role="main"]') || document.body));
@@ -216,7 +320,7 @@
     }
     if (google) {
       if (!/\/usage\/?$/.test(location.pathname)) {
-        reply({note:'Gemini 사용량 화면에 도달하지 못했습니다.'});
+        reply({reason:'wrongPage'});
       } else {
         reply(readGemini(document.querySelector('main,[role="main"]') || document.body));
       }
