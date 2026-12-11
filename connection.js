@@ -17,3 +17,15 @@ async function requestBadgeUsage(message, stillCurrent) {
     }
   }
 }
+
+async function usageDeadline(run, ms) {
+  let timer;
+  try {
+    return await Promise.race([
+      new Promise((_, reject) => { timer=setTimeout(() => reject(new Error('timeout')),ms); }),
+      Promise.resolve().then(run)
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}

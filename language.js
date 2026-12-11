@@ -51,6 +51,7 @@ const usageCopy = {
   usageCheck:['Usage details','사용량 확인','使用量の詳細','用量详情'],
   checked:['Checked','확인','確認','更新于'],
   close:['Close','닫기','閉じる','关闭'],
+  refreshRequested:['Refresh requested. Check the service tab for the result.','갱신을 요청했습니다. 결과는 서비스 탭에서 확인하세요.'],
   refresh:['Refresh now','지금 갱신','今すぐ更新','立即刷新'],
   openUsage:['Open usage page','사용량 화면 열기','使用量ページを開く','打开用量页面'],
   stale:['Last known reading','이전 확인값','前回の確認値','上次记录'],

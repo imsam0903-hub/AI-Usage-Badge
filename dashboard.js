@@ -68,18 +68,19 @@ $('refresh-now').addEventListener('click', async () => {
   btn.classList.add('loading');
   $('feedback').textContent = t('checking');
   try {
-    const result = await chrome.runtime.sendMessage({type:'dashboard-refresh', providerId: provider.id});
+    const providerId = provider.id;
+    const result = await usageDeadline(() => chrome.runtime.sendMessage({type:'dashboard-refresh', providerId}), 35000);
     if (result?.ok) {
-      $('feedback').textContent = t('refreshDone');
+      $('feedback').textContent = t(result.reason === 'requested' ? 'refreshRequested' : result.reason === 'partial' ? 'diag_partial' : 'refreshDone');
     } else {
       const reason = result?.reason || 'failed';
       const label = Object.hasOwn(usageCopy,'diag_'+reason) ? t('diag_'+reason)
         : Object.hasOwn(usageCopy,reason) ? t(reason) : t('failed');
       $('feedback').textContent = label;
     }
-    await refresh();
-  } catch {
-    $('feedback').textContent = t('failed');
+    await usageDeadline(() => refresh(), 5000);
+  } catch (error) {
+    $('feedback').textContent = t(error.message === 'timeout' ? 'diag_timeout' : isUsageConnectionError(error) ? 'reconnect' : 'failed');
   } finally {
     refreshingNow = false;
     btn.disabled = false;

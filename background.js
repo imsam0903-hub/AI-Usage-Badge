@@ -76,7 +76,7 @@ async function collect(target,tab,provider,stillCurrent){
           if(data.values.every(Number.isFinite))return {...data,reason:'ok'};
           reason='partial';
         }else if(response?.reason==='wrongPage')reason='wrongPage';
-      }catch{if(!partial)reason='connection';}
+      }catch{if(!partial && reason!=='wrongPage')reason='connection';}
     }
     return partial?{...partial,reason:'partial'}:{reason:reason==='connection'?'timeout':reason};
   }catch{return {reason:id===undefined?'tabCreate':'connection'};}
@@ -146,9 +146,9 @@ async function requestUsage(page,sender,msg,provider,scope,profile,guard){
     let state=await readState(tabId,scope);
     const valid=mergeSamples(state.samples,null);
     if(!visible && !msg.manual){
-      const recent=valid.map(s=>!!s && Date.now()-s.time<(msg.force?(provider.id==='chatgpt'?120000:30000):300000));
+      const recent=valid.map(s=>!!s && Date.now()-s.time<(msg.force?5000:300000));
       if(state.reason==='ok' && recent.every(Boolean))return responseFor(state,recent,'cache');
-      if(Date.now()-state.attempted<30000)return responseFor(state,[false,false],'deferred');
+      if(Date.now()-state.attempted<(msg.force?5000:30000))return responseFor(state,[false,false],'deferred');
     }
     if(!visible && guard())await badgeFromState(tabId,provider,state,[false,false],guard).catch(()=>{});
     const target=officialUsageUrl(provider.id,page);
@@ -199,8 +199,8 @@ chrome.runtime.onMessage.addListener((msg,sender,reply)=>{
       const tabs=await chrome.tabs.query({url:[originPattern(provider)]}).catch(()=>[]);
       const openTabs=tabs.filter(t=>!t.incognito && !ownTabs.has(t.id) && Number.isInteger(t.id));
       for(const tab of openTabs){
-        const res=await chrome.tabs.sendMessage(tab.id,{type:'trigger-usage-refresh'},{frameId:0}).catch(()=>null);
-        if(res?.ok){await delay(900);return {ok:true,reason:'ok'};}
+        const res=await withDeadline(chrome.tabs.sendMessage(tab.id,{type:'trigger-usage-refresh'},{frameId:0}),1200).catch(()=>null);
+        if(res?.ok)return {ok:true,reason:'requested'};
       }
       if(provider.id==='muse')return {ok:false,reason:'museRead'};
       const targetTab=sender.tab || (await chrome.tabs.query({active:true,currentWindow:true}))[0];

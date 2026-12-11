@@ -100,6 +100,7 @@ const usageCopy = {
   usageCheck:['Usage details','사용량 확인','使用量の詳細','用量详情'],
   checked:['Checked','확인','確認','更新于'],
   close:['Close','닫기','閉じる','关闭'],
+  refreshRequested:['Refresh requested. Check the service tab for the result.','갱신을 요청했습니다. 결과는 서비스 탭에서 확인하세요.'],
   refresh:['Refresh now','지금 갱신','今すぐ更新','立即刷新'],
   openUsage:['Open usage page','사용량 화면 열기','使用量ページを開く','打开用量页面'],
   stale:['Last known reading','이전 확인값','前回の確認値','上次记录'],
@@ -190,6 +191,101 @@ Object.assign(usageCopy, {"observationsNote": ["Observed samples only. Missing r
 (() => {
   const periods = [/5[\s-]*(?:시간|hours?|hr?s?\b)|five[- ]hours?/i, /주간|일주일|1\s*주|주\s*단위|weekly|week\b/i];
   const localTime=new Intl.DateTimeFormat(undefined,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
+  const monthNames = {jan:0,feb:1,mar:2,apr:3,may:4,jun:5,jul:6,aug:7,sep:8,oct:9,nov:10,dec:11};
+  const weekdayNames = {sun:0,mon:1,tue:2,wed:3,thu:4,fri:5,sat:6,'일':0,'월':1,'화':2,'수':3,'목':4,'금':5,'토':6};
+  function parseClockTime(text) {
+    const ko = text.match(/(오전|오후)\s*(\d{1,2})\s*(?::|시)\s*(\d{1,2})?/);
+    if (ko) {
+      let h = Number(ko[2]), m = Number(ko[3] || 0);
+      if (h >= 0 && h <= 23 && m >= 0 && m <= 59) {
+        if (ko[1] === '오후' && h < 12) h += 12;
+        if (ko[1] === '오전' && h === 12) h = 0;
+        return {h, m};
+      }
+    }
+    const en12 = text.match(/\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b/i);
+    if (en12) {
+      let h = Number(en12[1]), m = Number(en12[2] || 0);
+      if (h >= 1 && h <= 12 && m >= 0 && m <= 59) {
+        const pm = en12[3].toLowerCase() === 'pm';
+        if (pm && h < 12) h += 12;
+        if (!pm && h === 12) h = 0;
+        return {h, m};
+      }
+    }
+    const h24 = text.match(/\b([01]?\d|2[0-3]):([0-5]\d)\b/);
+    if (h24) return {h: Number(h24[1]), m: Number(h24[2])};
+    return null;
+  }
+  function parseResetTimestamp(raw, now = Date.now()) {
+    if (typeof raw !== 'string') return null;
+    const text = raw.trim();
+    if (!text) return null;
+    const maxHorizon = 8 * 86400000;
+    const valid = ts => Number.isFinite(ts) && ts > now && ts < now + maxHorizon ? ts : null;
+
+    // 1. Relative durations (Korean & English)
+    const koRel = text.match(/((?:\d+\s*(?:일|시간|분|초)\s*)+)(?:후|뒤|남음)/);
+    if (koRel) {
+      const units = {'일':86400,'시간':3600,'분':60,'초':1};
+      const sec = [...koRel[1].matchAll(/(\d+)\s*(일|시간|분|초)/g)].reduce((s,m)=>s+Number(m[1])*units[m[2]],0);
+      if (sec > 0) return valid(now + sec * 1000);
+    }
+    const enRel = text.match(/(?:\bin\s+)((?:\d+\s*(?:days?|hours?|hrs?|minutes?|mins?|seconds?|secs?|[dhms]\b)\s*[, ]*)+)/i);
+    if (enRel) {
+      const units = {d:86400,h:3600,m:60,s:1};
+      const sec = [...enRel[1].matchAll(/(\d+)\s*([dhms])[a-z]*/gi)].reduce((s,m)=>s+Number(m[1])*units[m[2].toLowerCase()],0);
+      if (sec > 0) return valid(now + sec * 1000);
+    }
+
+    const clock = parseClockTime(text);
+    const base = new Date(now);
+
+    // 2. Explicit month + day (Korean or English)
+    const koDate = text.match(/(?:(\d{4})년\s*)?(\d{1,2})월\s*(\d{1,2})일/);
+    const enDate = text.match(/\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?(?:,?\s*(\d{4}))?\b/i);
+    if (koDate || enDate) {
+      const year = Number((koDate ? koDate[1] : enDate[3]) || base.getFullYear());
+      const month = koDate ? Number(koDate[2]) - 1 : monthNames[enDate[1].toLowerCase().slice(0,3)];
+      const day = Number(koDate ? koDate[3] : enDate[2]);
+      if (month >= 0 && month <= 11 && day >= 1 && day <= 31) {
+        const d = new Date(year, month, day, clock ? clock.h : 0, clock ? clock.m : 0, 0, 0);
+        if (!(koDate ? koDate[1] : enDate[3]) && d.getTime() < now - 12 * 3600000) d.setFullYear(year + 1);
+        return valid(d.getTime());
+      }
+    }
+
+    // 3. Today / Tomorrow
+    if (/내일|tomorrow/i.test(text)) {
+      const d = new Date(base.getFullYear(), base.getMonth(), base.getDate() + 1, clock ? clock.h : 0, clock ? clock.m : 0, 0, 0);
+      return valid(d.getTime());
+    }
+    if (/오늘|today/i.test(text) && clock) {
+      const d = new Date(base.getFullYear(), base.getMonth(), base.getDate(), clock.h, clock.m, 0, 0);
+      return valid(d.getTime());
+    }
+
+    // 4. Weekday (e.g. Claude "Thu 10:00 AM", "목요일 오전 10:00")
+    const enDay = text.match(/\b(sun|mon|tue|wed|thu|fri|sat)[a-z]*\b/i);
+    const koDay = text.match(/(일|월|화|수|목|금|토)(?:요일)?(?=\s|$|에|까지|,)/);
+    if (enDay || koDay) {
+      const target = enDay ? weekdayNames[enDay[1].toLowerCase().slice(0,3)] : weekdayNames[koDay[1]];
+      if (Number.isInteger(target)) {
+        let diff = (target - base.getDay() + 7) % 7;
+        const d = new Date(base.getFullYear(), base.getMonth(), base.getDate() + diff, clock ? clock.h : 0, clock ? clock.m : 0, 0, 0);
+        if (d.getTime() <= now) d.setDate(d.getDate() + 7);
+        return valid(d.getTime());
+      }
+    }
+
+    // 5. Time only (e.g. Gemini "오후 11:20", "11:20 PM")
+    if (clock) {
+      const d = new Date(base.getFullYear(), base.getMonth(), base.getDate(), clock.h, clock.m, 0, 0);
+      if (d.getTime() <= now - 60000) d.setDate(d.getDate() + 1);
+      return valid(d.getTime());
+    }
+    return null;
+  }
   function resetLabel(ms){
     const date=new Date(ms);
     return Number.isFinite(date.getTime()) && ms>0 ? localTime.format(date) : null;
@@ -233,6 +329,10 @@ Object.assign(usageCopy, {"observationsNote": ["Observed samples only. Missing r
           resetAt[index]=Date.parse(stamp);
           resets[index]=resetLabel(resetAt[index]);
         }
+        if(!resetAt[index]) {
+          const parsed=parseResetTimestamp(s);
+          if(parsed){resetAt[index]=parsed;resets[index]=resetLabel(parsed);}
+        }
       }
     }
     return {values:found.map(values => values.size === 1 ? [...values][0] : null),resets,resetAt};
@@ -273,6 +373,7 @@ Object.assign(usageCopy, {"observationsNote": ["Observed samples only. Missing r
       if (ko || en) resets[i] = (ko || en)[1].trim().replace(/\s+/g,' ');
       const stamp = el.querySelector('time[datetime]')?.getAttribute('datetime');
       if (stamp && /(?:Z|[+-]\d\d:\d\d)$/i.test(stamp)) resetAt[i] = Date.parse(stamp);
+      else if (resets[i]) resetAt[i] = parseResetTimestamp(resets[i]);
     }
     return {values,resets,resetAt,note:values.some(Number.isFinite) ? 'Gemini 사용량 화면에서 확인했습니다.' : '현재 사용량과 주간 한도 카드를 읽지 못했습니다.'};
   }
@@ -304,6 +405,7 @@ Object.assign(usageCopy, {"observationsNote": ["Observed samples only. Missing r
             .reduce((sum,match)=> sum + Number(match[1]) * (units[match[2]] || units[match[2].toLowerCase()[0]] || 0),0);
           if (seconds > 0) resetAt[index] = Date.now()+seconds*1000;
         }
+        if (!resetAt[index] && reset) resetAt[index] = parseResetTimestamp(reset);
         break;
       }
     }
@@ -325,7 +427,9 @@ Object.assign(usageCopy, {"observationsNote": ["Observed samples only. Missing r
       const amount = /남음|잔여|remaining|left/i.test(matches[0][2]) ? +(100-percent).toFixed(2) : percent;
       if (amount < 0 || amount > 100) return false;
       const date = reset?.match(/\d{1,2}월\s*\d{1,2}일/);
-      readings.set(amount,date?.[0] || reset?.trim().slice(0,100) || null);
+      const stamp = card.querySelector?.('time[datetime]')?.getAttribute('datetime');
+      const parsedAt = stamp && /(?:Z|[+-]\d\d:\d\d)$/i.test(stamp) ? Date.parse(stamp) : parseResetTimestamp(reset || '');
+      readings.set(amount, {label: date?.[0] || reset?.trim().slice(0,100) || null, at: parsedAt || null});
       return true;
     }
     for (const heading of root.querySelectorAll('h1,h2,h3,h4,[role="heading"],div,p,span,label')) {
@@ -338,8 +442,8 @@ Object.assign(usageCopy, {"observationsNote": ["Observed samples only. Missing r
       }
     }
     if (readings.size !== 1) return null;
-    const [amount,reset] = readings.entries().next().value;
-    return {values:[null,amount],resets:[null,reset],resetAt:[null,null],time:Date.now()};
+    const [amount,resetInfo] = readings.entries().next().value;
+    return {values:[null,amount],resets:[null,resetInfo.label],resetAt:[null,resetInfo.at],time:Date.now()};
   }
   const museDialogSelector = 'dialog[open],[role="dialog"],[aria-modal="true"],[role="menu"],[popover]:popover-open';
   function openMusePanels() {
@@ -380,6 +484,7 @@ Object.assign(usageCopy, {"observationsNote": ["Observed samples only. Missing r
       }
     }
   };
+  globalThis.__parseResetTimestamp = parseResetTimestamp;
   globalThis.readVisiblePlanUsage = () => {
     if(location.origin==='https://muse.ai') return readMuse();
     const gemini = location.origin==='https://gemini.google.com';
@@ -396,7 +501,7 @@ Object.assign(usageCopy, {"observationsNote": ["Observed samples only. Missing r
     if(message.type!=='read-usage') return;
     const google = location.hostname === 'gemini.google.com';
     if (!google && !/(?:^|[\/#])(?:settings[\/#]+(?:usage|billing)|usage)(?:[/?#]|$)/i.test(location.pathname+location.hash)) {
-      reply({note:'사용량 페이지가 다른 화면으로 연결되었습니다.'}); return;
+      reply({reason:'wrongPage'}); return;
     }
     if (location.origin==='https://claude.ai') {
       reply(readClaude(document.querySelector('main,[role="main"]') || document.body));
@@ -404,7 +509,7 @@ Object.assign(usageCopy, {"observationsNote": ["Observed samples only. Missing r
     }
     if (google) {
       if (!/\/usage\/?$/.test(location.pathname)) {
-        reply({note:'Gemini 사용량 화면에 도달하지 못했습니다.'});
+        reply({reason:'wrongPage'});
       } else {
         reply(readGemini(document.querySelector('main,[role="main"]') || document.body));
       }
@@ -433,6 +538,18 @@ async function requestBadgeUsage(message, stillCurrent) {
     } catch (error) {
       if (wait === 900 || !isUsageConnectionError(error) || isOutdatedUsageTab(error)) throw error;
     }
+  }
+}
+
+async function usageDeadline(run, ms) {
+  let timer;
+  try {
+    return await Promise.race([
+      new Promise((_, reject) => { timer=setTimeout(() => reject(new Error('timeout')),ms); }),
+      Promise.resolve().then(run)
+    ]);
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -501,6 +618,7 @@ function findBadgePopover(viewWidth, viewHeight, anchor, width, height, alignLef
     clearInterval(configInterval);
     clearTimeout(scheduledScan);
     clearTimeout(settleTimer);
+    clearTimeout(chatTurnTimer);
     host.remove();
     slot.remove();
   }
@@ -544,24 +662,49 @@ function findBadgePopover(viewWidth, viewHeight, anchor, width, height, alignLef
     return el;
   }
   element('style',root).textContent = `
-    :host{color-scheme:light;--panel:#fff;--text:#202124;--border:#ddd;--button:#fafafa;--gauge:#f2f3f4}
-    :host([data-theme="dark"]){color-scheme:dark;--panel:#212726;--text:#eef4ef;--border:#4b5953;--button:#2b3630;--gauge:#283832}
-    @media(prefers-color-scheme:dark){:host(:not([data-theme="light"])){color-scheme:dark;--panel:#212726;--text:#eef4ef;--border:#4b5953;--button:#2b3630;--gauge:#283832}}
+    :host{
+      color-scheme:light;
+      --panel:#ffffff;--text:#18201d;--border:rgba(15,23,42,.14);--button:#f4f7f5;--button-hover:#e8efeb;
+      --gauge:#ffffff;--gauge-border:rgba(15,23,42,.2);--gauge-border-hover:rgba(15,23,42,.38);
+      --gauge-shadow:0 1px 3px rgba(15,23,42,.14);
+      --weekly-color:#10b981;--session-color:#2563eb;--track:rgba(15,23,42,.15);--unknown-track:rgba(15,23,42,.32);
+      --tip-bg:#181c1a;--tip-border:rgba(255,255,255,.14);--panel-shadow:0 8px 28px rgba(0,0,0,.16);
+    }
+    :host([data-theme="dark"]){
+      color-scheme:dark;
+      --panel:#19201e;--text:#f1f6f3;--border:rgba(255,255,255,.18);--button:#25312d;--button-hover:#31413b;
+      --gauge:#141917;--gauge-border:rgba(255,255,255,.28);--gauge-border-hover:rgba(255,255,255,.52);
+      --gauge-shadow:0 1px 5px rgba(0,0,0,.6);
+      --weekly-color:#34d399;--session-color:#60a5fa;--track:rgba(255,255,255,.14);--unknown-track:rgba(255,255,255,.38);
+      --tip-bg:#141917;--tip-border:rgba(255,255,255,.24);--panel-shadow:0 10px 32px rgba(0,0,0,.58);
+    }
+    @media(prefers-color-scheme:dark){:host(:not([data-theme="light"])){
+      color-scheme:dark;
+      --panel:#19201e;--text:#f1f6f3;--border:rgba(255,255,255,.18);--button:#25312d;--button-hover:#31413b;
+      --gauge:#141917;--gauge-border:rgba(255,255,255,.28);--gauge-border-hover:rgba(255,255,255,.52);
+      --gauge-shadow:0 1px 5px rgba(0,0,0,.6);
+      --weekly-color:#34d399;--session-color:#60a5fa;--track:rgba(255,255,255,.14);--unknown-track:rgba(255,255,255,.38);
+      --tip-bg:#141917;--tip-border:rgba(255,255,255,.24);--panel-shadow:0 10px 32px rgba(0,0,0,.58);
+    }}
     section button{color:var(--text)}
     *{box-sizing:border-box} button,section{font:13px/1.45 system-ui,sans-serif}
     button{cursor:pointer} .badges{display:grid;justify-items:start}
     .gauge {
-      position:relative;width:31px;height:31px;padding:0;border:0;border-radius:50%;
-      background:var(--gauge);color:var(--text);
-      --weekly-color:#478c71;--session-color:#4c80bd;--track:#a4ada77a;
+      position:relative;width:31px;height:31px;padding:0;border:1px solid var(--gauge-border);border-radius:50%;
+      background:var(--gauge);color:var(--text);box-shadow:var(--gauge-shadow);
+      transition:border-color .15s ease,transform .12s ease;
     }
-    :host([data-provider="gemini"]) .badges.docked .gauge{width:22px;height:22px}
+    .gauge:hover{border-color:var(--gauge-border-hover)}
+    :host([data-provider="gemini"]) .badges.docked .gauge{width:24px;height:24px}
     @media(max-width:760px){
-      .gauge{width:22px;height:22px}
+      .gauge{width:24px;height:24px}
     }
     .half {
-      position:absolute;inset:3px;border-radius:50%;pointer-events:none;
-      mask:radial-gradient(closest-side,transparent calc(100% - 3px),#000 calc(100% - 2.5px));
+      position:absolute;inset:2.5px;border-radius:50%;pointer-events:none;
+      mask:radial-gradient(closest-side,transparent calc(100% - 3.6px),#000 calc(100% - 3px));
+    }
+    :host([data-provider="gemini"]) .badges.docked .half{
+      inset:2px;mask:radial-gradient(closest-side,transparent calc(100% - 3px),#000 calc(100% - 2.4px));
     }
     .half.weekly {
       clip-path:inset(0 50% 0 0);
@@ -573,26 +716,29 @@ function findBadgePopover(viewWidth, viewHeight, anchor, width, height, alignLef
       background:conic-gradient(transparent 0deg 5deg,var(--track) 5deg calc(175deg - var(--sweep)),
         var(--session-color) calc(175deg - var(--sweep)) 175deg,transparent 175deg);
     }
-    .half.unknown{background:repeating-conic-gradient(var(--track) 0deg 17deg,transparent 17deg 30deg)}
+    .half.unknown{background:repeating-conic-gradient(var(--unknown-track) 0deg 17deg,transparent 17deg 30deg)}
     .tip-line{display:block}
     .tip-line+.tip-line{margin-top:3px}
-    .gauge:focus-visible,button:focus-visible{outline:2px solid #5799df;outline-offset:1px}
+    .gauge:focus-visible,button:focus-visible{outline:2px solid #60a5fa;outline-offset:2px}
     .tip,.usage-panel{
       position:fixed;max-width:calc(100vw - 16px);max-height:calc(100vh - 16px);
       overflow-wrap:anywhere;
     }
     .tip{
       visibility:hidden;pointer-events:none;width:max-content;max-width:min(340px,calc(100vw - 16px));
-      overflow:hidden;padding:5px 9px;border-radius:9px;background:#202124;color:white;
-      font:600 12px/1.4 system-ui,sans-serif;text-align:left;box-shadow:0 2px 8px #0002;
+      overflow:hidden;padding:6px 10px;border-radius:9px;background:var(--tip-bg);color:#f8fafc;
+      border:1px solid var(--tip-border);
+      font:600 12px/1.45 system-ui,sans-serif;text-align:left;box-shadow:0 4px 16px rgba(0,0,0,.45);
     }
     .badges:not(.panel-open):has(.gauge:is(:hover,:focus-visible)) ~ .tip{visibility:visible}
     [hidden]{display:none!important}
     .usage-panel{
       background:var(--panel);color:var(--text);border:1px solid var(--border);
-      border-radius:14px;padding:15px;width:290px;overflow:auto;box-shadow:0 5px 25px #0003
+      border-radius:14px;padding:15px;width:290px;overflow:auto;box-shadow:var(--panel-shadow)
     }
-    p{margin:8px 0} section button{border:1px solid var(--border);background:var(--button);border-radius:6px;padding:4px 10px}
+    p{margin:8px 0}
+    section button{border:1px solid var(--border);background:var(--button);border-radius:7px;padding:5px 10px;margin-right:6px;transition:background .15s}
+    section button:hover{background:var(--button-hover)}
   `;
   element('div',root,'badges');
   const details = element('section',root,'usage-panel');
@@ -813,18 +959,49 @@ function findBadgePopover(viewWidth, viewHeight, anchor, width, height, alignLef
     'button[aria-label*="응답 중지"]', 'button[aria-label*="응답 중단"]',
     'button[aria-label="중지"]', 'button[aria-label="중단"]', 'button[aria-label="멈추기"]'
   ].join(',');
-  let generating=false, settleTimer=0, completionPending=false;
+  let generating=false, settleTimer=0, completionPending=false, chatTurnTimer=0;
+  function queueChatUsageCheck(delay=1800){
+    clearTimeout(chatTurnTimer);
+    chatTurnTimer=setTimeout(()=>{
+      chatTurnTimer=0;
+      completionPending=true;
+      lastCheck=0;
+      scan();
+    },delay);
+  }
+  const sendControls = [
+    '[data-testid="send-button"]', 'button[data-testid*="send"]',
+    'button[aria-label*="Send" i]', 'button[aria-label*="Submit" i]',
+    'button[aria-label*="전송"]', 'button[aria-label*="보내기"]'
+  ].join(',');
+  document.addEventListener('click', event => {
+    if (!enabled || !connected()) return;
+    const path = event.composedPath?.() || [];
+    const hitSend = path.some(el => el instanceof Element && el.matches?.(sendControls));
+    if (hitSend) queueChatUsageCheck(1800);
+  }, {...pageListener, capture:true});
+  document.addEventListener('keydown', event => {
+    if (!enabled || !connected()) return;
+    if (event.key === 'Enter' && !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey && !event.isComposing) {
+      const path = event.composedPath?.() || [];
+      const inComposer = path.some(el => el instanceof Element && el.matches?.('textarea,input,[contenteditable="true"],[role="textbox"]'));
+      if (inComposer) queueChatUsageCheck(1800);
+    }
+  }, {...pageListener, capture:true});
   function trackResponse(){
     const active=[...document.querySelectorAll(stopControls)].some(el=>
       el.getClientRects().length && getComputedStyle(el).visibility!=='hidden');
     if(active){
       clearTimeout(settleTimer);
       settleTimer=0;
+      clearTimeout(chatTurnTimer);
+      chatTurnTimer=0;
     } else if(generating){
       // Allow the service to finish accounting and transient control swaps to settle.
       settleTimer=setTimeout(()=>{
         settleTimer=0;
         completionPending=true;
+        lastCheck=0;
         scan();
       },1500);
     }
@@ -845,7 +1022,6 @@ function findBadgePopover(viewWidth, viewHeight, anchor, width, height, alignLef
     root.querySelector('.guide').textContent=source+' · '+t('checking');
     openUsage.hidden = true;
     display(); position();
-    let timer;
     try{
       // Use the visible dashboard on first load. A later refresh needs a new reading.
       let visible = globalThis.readVisiblePlanUsage?.();
@@ -859,12 +1035,9 @@ function findBadgePopover(viewWidth, viewHeight, anchor, width, height, alignLef
       }
       const profileHash=identity ? Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(identity))),n=>n.toString(16).padStart(2,'0')).join('') : '';
       if(id!==generation) return;
-      let data = await Promise.race([
+      const data = await usageDeadline(() =>
         requestBadgeUsage({type:visible?'visible-usage':'auto-usage',profile:profileHash,scope,force,manual,data:visible}, () => enabled && id===generation),
-        new Promise((resolve, reject) => {
-          timer=setTimeout(()=>muse ? resolve({reason:'museTimeout'}) : reject(new Error('사용량 조회 시간 초과')),muse ? 14000 : 32000);
-        })
-      ]);
+        muse ? 14000 : 32000);
       if(id!==generation) return;
       if(!data) throw Error('connection');
       if(Array.isArray(data.samples)) {
@@ -890,7 +1063,6 @@ function findBadgePopover(viewWidth, viewHeight, anchor, width, height, alignLef
       if(Object.hasOwn(usageCopy,'diag_'+lastFailure))root.querySelector('.guide').textContent=source+' · '+t('diag_'+lastFailure);
       openUsage.hidden = muse || /\/usage\/?$/.test(location.pathname);
     } finally{
-      clearTimeout(timer);
       busy=false; retry.disabled=false; lastCheck=id===generation?Date.now():0;
       display(); position();
       if(manualPending){manualPending=false;check(true,true);}
@@ -952,6 +1124,8 @@ function findBadgePopover(viewWidth, viewHeight, anchor, width, height, alignLef
     generating = overviewReady = readDashboardOnce = completionPending = false;
     clearTimeout(settleTimer);
     settleTimer = 0;
+    clearTimeout(chatTurnTimer);
+    chatTurnTimer = 0;
     panel.hidden = true;
     if (enabled) {
       status = 'checking';
@@ -994,14 +1168,14 @@ function findBadgePopover(viewWidth, viewHeight, anchor, width, height, alignLef
     if (!connected()) return;
     const epoch = ++configEpoch;
     try {
-      const config = await requestBadgeUsage({type:'usage-config'},()=>epoch===configEpoch && connected());
+      const config = await usageDeadline(() => requestBadgeUsage({type:'usage-config'},()=>epoch===configEpoch && connected()), 5000);
       if (epoch === configEpoch && connected()) applyConfig(config);
     } catch (error) {
       if (isOutdatedUsageTab(error)) retire();
       else if (epoch === configEpoch && connected()) { /* transient worker failure: keep last enabled state */ }
     }
   }
-  chrome.runtime.onMessage.addListener((message,sender,reply)=>{if(sender.id!==chrome.runtime.id)return;if(message?.type==='usage-config-changed'){configEpoch++;applyConfig(message.config);reply({ok:true});}else if(message?.type==='usage-history-cleared'){generation++;scope=crypto.randomUUID();samples=[null,null];lastCheck=Date.now();display();}else if(message?.type==='trigger-usage-refresh'){if(enabled){check(true,true);reply({ok:true});}else reply({ok:false,reason:'disabled'});}});
+  chrome.runtime.onMessage.addListener((message,sender,reply)=>{if(sender.id!==chrome.runtime.id)return;if(message?.type==='usage-config-changed'){configEpoch++;applyConfig(message.config);reply({ok:true});}else if(message?.type==='usage-history-cleared'){generation++;scope=crypto.randomUUID();samples=[null,null];lastCheck=Date.now();display();}else if(message?.type==='trigger-usage-refresh'){if(enabled && connected() && document.visibilityState==='visible'){check(true,true);reply({ok:true});}else reply({ok:false,reason:enabled?'deferred':'disabled'});}});
   await reloadConfig();
   if (!connected()) return;
   configInterval = setInterval(()=>{if(!document.hidden)reloadConfig();},30000);
