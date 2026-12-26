@@ -45,6 +45,10 @@
   const gemini = provider.id === 'gemini';
   const claude = provider.id === 'claude';
   const muse = provider.id === 'muse';
+  let museUserTouched=false;
+  if(muse)for(const eventType of ['pointerdown','keydown','wheel','input']){
+    document.addEventListener(eventType,event=>{if(event.isTrusted)museUserTouched=true;},true);
+  }
   const cornerPlacement = claude || muse;
   const nameKeys = [gemini ? 'current' : 'session','weekly'];
   const selectors = gemini
@@ -422,8 +426,8 @@
     status='checking';
     root.querySelector('.guide').textContent=source+' · '+t('checking');
     openUsage.hidden = true;
-    display(); position();
     try{
+      display(); position();
       // Use the visible dashboard on first load. A later refresh needs a new reading.
       let visible = globalThis.readVisiblePlanUsage?.();
       readDashboardOnce=false;
@@ -445,12 +449,15 @@
         samples=data.samples.map((sample,i)=>sample && Number.isFinite(sample.value) && Number.isFinite(sample.time)
           ? {...sample,time:new Date(sample.time),stale:!data.fresh?.[i]} : (samples[i] && !sampleExpired(samples[i]) ? {...samples[i],stale:true}:null));
       }
+      if(muse && (!data.fresh?.[1] || !Number.isFinite(data.samples?.[1]?.value) ||
+          data.samples[1].time !== visible?.time)) throw Error(data.reason === 'ok' ? 'failed' : data.reason || 'failed');
       if(!data.fresh?.some(Boolean)) throw Error(data.reason || 'failed');
       stale=false; failures=0;lastFailure='';
       retryAfter=300000;
       status='unknown';
       root.querySelector('.guide').textContent=source+' · '+t('checked');
       openUsage.hidden = muse || /\/usage\/?$/.test(location.pathname);
+      if (muse) return {ok:true,reason:'ok',at:visible.time};
     } catch(error){
       if (isOutdatedUsageTab(error)) retire();
       if(id!==generation) return;
@@ -463,6 +470,7 @@
       );
       if(Object.hasOwn(usageCopy,'diag_'+lastFailure))root.querySelector('.guide').textContent=source+' · '+t('diag_'+lastFailure);
       openUsage.hidden = muse || /\/usage\/?$/.test(location.pathname);
+      if (muse) return {ok:false,reason:lastFailure};
     } finally{
       busy=false; retry.disabled=false; lastCheck=id===generation?Date.now():0;
       display(); position();
@@ -576,7 +584,25 @@
       else if (epoch === configEpoch && connected()) { /* transient worker failure: keep last enabled state */ }
     }
   }
-  chrome.runtime.onMessage.addListener((message,sender,reply)=>{if(sender.id!==chrome.runtime.id)return;if(message?.type==='usage-config-changed'){configEpoch++;applyConfig(message.config);reply({ok:true});}else if(message?.type==='usage-history-cleared'){generation++;scope=crypto.randomUUID();samples=[null,null];lastCheck=Date.now();display();}else if(message?.type==='trigger-usage-refresh'){if(enabled && connected() && document.visibilityState==='visible'){check(true,true);reply({ok:true});}else reply({ok:false,reason:enabled?'deferred':'disabled'});}});
+  chrome.runtime.onMessage.addListener((message,sender,reply)=>{
+    if(sender.id!==chrome.runtime.id)return;
+    if(message?.type==='usage-config-changed'){
+      configEpoch++;applyConfig(message.config);reply({ok:true});
+    }else if(message?.type==='usage-history-cleared'){
+      generation++;scope=crypto.randomUUID();samples=[null,null];lastCheck=Date.now();display();
+    }else if(message?.type==='background-muse-read' && muse && !sender.tab){
+      const {nonce,deadline,foregroundRead}=message;
+      if(museUserTouched){reply({nonce,reason:'museDeferred',userInterrupted:true});return;}
+      const authorize=async()=>connected() && foregroundRead===true && !document.hidden && document.hasFocus() && !museUserTouched && Date.now()<deadline &&
+        await chrome.runtime.sendMessage({type:'authorize-muse-read',nonce})===true;
+      globalThis.checkCurrentMuseUsage(authorize,true,true).then(data=>
+        reply({nonce,data,reason:data.reason,userInterrupted:museUserTouched}),()=>reply({nonce,reason:'failed',userInterrupted:museUserTouched}));
+      return true;
+    }else if(message?.type==='trigger-usage-refresh' && !muse){
+      if(enabled && connected() && document.visibilityState==='visible'){check(true,true);reply({ok:true});}
+      else reply({ok:false,reason:enabled?'deferred':'disabled'});
+    }
+  });
   await reloadConfig();
   if (!connected()) return;
   configInterval = setInterval(()=>{if(!document.hidden)reloadConfig();},30000);

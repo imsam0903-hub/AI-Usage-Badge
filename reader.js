@@ -224,12 +224,66 @@
       ? 'Claude 사용량 화면에서 확인했습니다.'
       : 'Claude 계정의 사용량 화면에서 수치를 확인할 수 없습니다.'};
   }
-  function readMuse() {
-    const root = [...document.querySelectorAll('dialog[open],[role="dialog"],[aria-modal="true"]')].find(el=>el.getClientRects().length && /(?:일반|general|usage|사용량)/i.test(el.innerText)) || (/^\/settings(?:\/|$)/.test(location.pathname) ? document.querySelector('main,[role="main"]') : null);
-    if (!root) return null;
+  // Only the nonce-authorized temporary document can use structural checks.
+  // Radix may have a complete DOM before Chrome lays out an inactive tab.
+  function museActive(el) {
+    // Explicit inline hiding is different from a tab with no computed layout.
+    for (let parent=el; parent; parent=parent.parentElement) {
+      if (parent.style?.display === 'none' || parent.style?.visibility === 'hidden') return false;
+    }
+    return !el.closest('[hidden],[inert],[aria-hidden="true"],[aria-disabled="true"],[data-disabled],'+
+      '[data-state="inactive"],dialog:not([open]),[role="log"],article,[data-message-id],'+
+      '[data-message-author-role],[contenteditable="true"],[role="textbox"],[disabled]');
+  }
+  function backgroundPanels() {
+    return [...document.querySelectorAll('dialog[open],[role="dialog"],[aria-modal="true"],[role="menu"],[popover]')]
+      .filter(el => museActive(el) && !el.closest('[data-state="closed"]'));
+  }
+  function backgroundSettings() {
+    const panels = backgroundPanels();
+    if (panels.length !== 1) return null;
+    const root = panels[0];
+    if (!root.matches('dialog[open],[role="dialog"][data-state="open"],[aria-modal="true"][data-state="open"],[role="dialog"][aria-modal="true"]')) return null;
+    const title = root.getAttribute('aria-label') || (root.getAttribute('aria-labelledby') &&
+      document.getElementById(root.getAttribute('aria-labelledby'))?.textContent);
+    if (title && !/^(?:settings|설정|設定|设置)$/i.test(title.trim())) return null;
+    const labels = [...root.querySelectorAll('h1,h2,h3,h4,[role="heading"],[role="tab"],button,div,p,span,label')]
+      .filter(el => !el.childElementCount && museActive(el) && !el.closest('[data-state="closed"]'));
+    if (!labels.some(el => /^(일반|general)$/i.test(el.textContent.trim())) ||
+        labels.filter(el => /^(사용량|usage)$/i.test(el.textContent.trim())).length !== 1) return null;
+    return root;
+  }
+  function museCardText(card) {
+    // Bound both traversal and text. Skip inactive copies and form values.
+    let budget = 100, text = '';
+    function visit(node) {
+      if (--budget < 0 || text.length > 600) return;
+      if (node.nodeType === 3) {
+        text += node.data.slice(0,601);
+      } else if (node.nodeType === 1 && museActive(node) &&
+          !node.matches('form,input,textarea,select,script,style,template,[data-state="closed"]')) {
+        for (const child of node.childNodes) {
+          visit(child);
+          if (budget < 0 || text.length > 600) break;
+        }
+        if (node.matches('div,p,li,br,section')) text += '\n';
+      }
+    }
+    visit(card);
+    return budget < 0 || text.length > 600 ? null : text;
+  }
+  function readMuse(background=false, requireLayout=false) {
+    const root = background ? backgroundSettings() : [...document.querySelectorAll('dialog[open],[role="dialog"],[aria-modal="true"]')].find(el=>el.getClientRects().length && /(?:일반|general|usage|사용량)/i.test(el.innerText)) || (/^\/settings(?:\/|$)/.test(location.pathname) ? document.querySelector('main,[role="main"]') : null);
+    if (!root || (requireLayout && !museVisible(root))) return null;
+    if (background && requireLayout) {
+      // The approved foreground flow reads only the uniquely-identified, open,
+      // actually rendered Settings dialog with the General and Usage labels.
+      const title=root.getAttribute('aria-label') || (root.getAttribute('aria-labelledby') &&
+        document.getElementById(root.getAttribute('aria-labelledby'))?.textContent) || '';
+      if (!/^(?:settings|설정|設定|设置)$/i.test(title.trim()) || !museActive(root)) return null;
+    }
     const readings = new Map();
-    function readCard(card) {
-      const content = card.innerText || '';
+    function readCard(card, content = card.innerText || '') {
       const reset = content.split('\n').find(line =>
         /주간.{0,14}(?:한도|사용량).{0,16}(?:재설정|초기화)|weekly.{0,20}(?:limit|allowance).{0,24}reset|resets?.{0,30}weekly/i.test(line));
       const matches = [...content.matchAll(/(?:^|[^\d.,-])(\d+(?:[.,]\d+)?)\s*%\s*(사용함|사용됨|사용|used\b|남음|잔여|remaining|left)/gi)];
@@ -238,14 +292,34 @@
       const amount = /남음|잔여|remaining|left/i.test(matches[0][2]) ? +(100-percent).toFixed(2) : percent;
       if (amount < 0 || amount > 100) return false;
       const date = reset?.match(/\d{1,2}월\s*\d{1,2}일/);
-      const stamp = card.querySelector?.('time[datetime]')?.getAttribute('datetime');
+      const time = card.querySelector?.('time[datetime]');
+      const stamp = time && (!background || museActive(time)) && (!requireLayout || museVisible(time)) ? time.getAttribute('datetime') : null;
       const parsedAt = stamp && /(?:Z|[+-]\d\d:\d\d)$/i.test(stamp) ? Date.parse(stamp) : parseResetTimestamp(reset || '');
-      readings.set(amount, {label: date?.[0] || reset?.trim().slice(0,100) || null, at: parsedAt || null});
+      readings.set(amount, {label: date?.[0] || (background ? null : reset?.trim().slice(0,100)) || null, at: parsedAt || null});
       return true;
     }
     for (const heading of root.querySelectorAll('h1,h2,h3,h4,[role="heading"],div,p,span,label')) {
       if (heading.childElementCount || !/^(사용량|usage)$/i.test(heading.textContent.trim()) ||
-          !heading.getClientRects().length || getComputedStyle(heading).visibility === 'hidden') continue;
+          (background ? !museActive(heading) || heading.closest('[data-state="closed"]') || (requireLayout && !museVisible(heading)) :
+            !heading.getClientRects().length || getComputedStyle(heading).visibility === 'hidden')) continue;
+      if (background) {
+        let card = heading.parentElement;
+        for (let depth=0; depth<5 && card && card!==root; depth++,card=card.parentElement) {
+          if (card.matches('form,[role="tabpanel"]')) break;
+          // Live foreground proof: the Settings Usage heading's immediate visible
+          // card contains the weekly percentage in rendered innerText. Structural
+          // text traversal can be empty despite this rendered, exact scoped card.
+          // Never climb outside the verified Settings dialog or read an inactive card.
+          if (requireLayout && (!museActive(card) || !museVisible(card) || card.closest('[data-state="closed"]'))) break;
+          const text = requireLayout ? card.innerText : museCardText(card);
+          if (typeof text !== 'string' || text.length > 600) break;
+          if (/(?:주간|일주일|weekly|this week)/i.test(text) && text.includes('%')) {
+            readCard(card,text);
+            break;
+          }
+        }
+        continue;
+      }
       const dialog = heading.closest('[role="dialog"],dialog');
       for (let card=heading.parentElement; card; card=card.parentElement) {
         if (!dialog && (card.innerText || '').length > 600) break;
@@ -256,43 +330,156 @@
     const [amount,resetInfo] = readings.entries().next().value;
     return {values:[null,amount],resets:[null,resetInfo.label],resetAt:[null,resetInfo.at],time:Date.now()};
   }
-  const museDialogSelector = 'dialog[open],[role="dialog"],[aria-modal="true"],[role="menu"],[popover]:popover-open';
-  function openMusePanels() {
-    return [...document.querySelectorAll(museDialogSelector)].filter(el => el.getClientRects().length);
+  function museVisible(el) {
+    return el.getClientRects().length && getComputedStyle(el).visibility === 'visible' &&
+      !el.closest('[hidden],[inert],[aria-hidden="true"]');
   }
-  globalThis.checkCurrentMuseUsage = async function(stillCurrent) {
-    const existing = readMuse();
-    if (existing) return existing;
-    // An existing modal belongs to the user. Leave it open, including while its data loads.
-    if (openMusePanels().length || document.hidden || !document.hasFocus()) return {reason:'museDeferred'};
+  function openMusePanels() {
+    // :popover-open is unsupported on older Chrome versions.
+    return [...document.querySelectorAll('dialog[open],[role="dialog"],[aria-modal="true"],[role="menu"],[popover]')].filter(museVisible);
+  }
+  function museLabel(el) {
+    const ids = el.getAttribute('aria-labelledby');
+    const labelled = ids?.split(/\s+/).map(id => document.getElementById(id)?.textContent).join(' ').trim();
+    return (el.getAttribute('aria-label') || labelled || el.innerText || el.getAttribute('title') || '').trim();
+  }
+  function safeMuseControl(el, background=false) {
+    return (background ? museActive(el) : museVisible(el)) && !el.disabled && !el.form &&
+      !el.closest('form,[contenteditable]:not([contenteditable="false"]),[role="textbox"],[role="log"],article,' +
+        '[data-message-id],[data-message-author-role],[aria-disabled="true"],[data-disabled],a[href]');
+  }
+  function museSettingsTriggers(background) {
+    if (background) return [...document.querySelectorAll('button[aria-haspopup="menu"]')].filter(el =>
+      /^(?:settings|설정|設定|设置)$/i.test((el.getAttribute('aria-label') || '').trim()));
+    return [...document.querySelectorAll('button[aria-haspopup="menu"]')].filter(el =>
+      museVisible(el) && /^(?:settings|설정|設定|设置)$/i.test(museLabel(el)));
+  }
+  function readyMuseTrigger(el, background) {
+    if (background) return safeMuseControl(el,true) && !el.matches('[role]:not([role="button"])') &&
+      el.getAttribute('data-state') === 'closed' &&
+      el.getAttribute('aria-expanded') === 'false' &&
+      !el.parentElement?.closest('[data-state="closed"],[role="menu"],[role="dialog"]');
+    if (!safeMuseControl(el) || el.getAttribute('aria-expanded') === 'true' ||
+        el.getAttribute('data-state') === 'open' ||
+        !(el.getAttribute('data-state') === 'closed' || el.getAttribute('aria-expanded') === 'false')) return false;
+    const box = el.getBoundingClientRect();
+    const x = box.left + box.width/2, y = box.top + box.height/2;
+    return box.width > 0 && box.height > 0 && x >= 0 && x < innerWidth/2 && y > innerHeight/2 && y < innerHeight;
+  }
+  function ownsMuseMenu(trigger, menu, background, foregroundRead=false) {
+    if (!menu.matches('[role="menu"]')) return false;
+    const controls = trigger.getAttribute('aria-controls');
+    const labels = menu.getAttribute('aria-labelledby')?.split(/\s+/);
+    // Production UI: a visibly expanded Radix trigger may retain data-state="closed"
+    // while the reciprocal ARIA-linked menu is already open. Only the explicit
+    // foreground one-click flow may use this stricter reciprocal proof.
+    if (foregroundRead) return trigger.getAttribute('aria-expanded') === 'true' &&
+      ['open','closed'].includes(trigger.getAttribute('data-state')) &&
+      typeof controls === 'string' && controls.length > 0 && controls === menu.id &&
+      !!trigger.id && !!labels?.includes(trigger.id) && menu.getAttribute('data-state') === 'open' &&
+      museActive(trigger) && museVisible(trigger) && safeMuseControl(trigger,true) &&
+      !trigger.parentElement?.closest('[data-state="closed"],[role="menu"],[role="dialog"]') &&
+      museActive(menu) && museVisible(menu) && !menu.closest('[data-state="closed"]');
+    if (background && (!(controls || labels) || trigger.getAttribute('aria-expanded') !== 'true' ||
+        trigger.getAttribute('data-state') !== 'open' ||
+        ![null,'open'].includes(menu.getAttribute('data-state')))) return false;
+    if (controls || labels) return (!controls || controls === menu.id) && (!labels || labels.includes(trigger.id));
+    return (trigger.getAttribute('aria-expanded') === 'true' || trigger.getAttribute('data-state') === 'open') &&
+      museLabel(menu) === museLabel(trigger);
+  }
+  function museControl(root, selector, label, trustedId) {
+    const matches = [...root.querySelectorAll(selector)].filter(el =>
+      safeMuseControl(el) &&
+      ((trustedId && trustedId.test(el.getAttribute('data-testid') || '')) ||
+        label.test(museLabel(el))));
+    return matches.length === 1 ? matches[0] : null;
+  }
+  globalThis.checkCurrentMuseUsage = async function(stillCurrent, background=false, foregroundRead=false) {
     let interrupted = false;
     const interrupt = event => { if (event.isTrusted) interrupted = true; };
-    const events = ['pointerdown','keydown','wheel','visibilitychange'];
+    const events = ['pointerdown','keydown','wheel','visibilitychange','input'];
     for (const type of events) document.addEventListener(type,interrupt,true);
-    let owned = null;
-    const keyEvent = (key,code,ctrlKey) => new KeyboardEvent('keydown',{
-      key,code,ctrlKey,bubbles:true,cancelable:true,composed:true
-    });
+    const start = Date.now();
+    const settings = /^(?:settings|설정|設定|设置)(?:\s*(?:Ctrl|⌘)\s*\+?\s*,)?$/i;
+    const navigation = ':is(nav,aside,header,[role="navigation"],[role="banner"]) button';
+    let phase = 'idle', trigger, fallbackAt = 0;
     try {
-      (document.activeElement || document.body).dispatchEvent(keyEvent(',','Comma',true));
-      const start = Date.now();
-      while (Date.now()-start < 6000 && stillCurrent() && !document.hidden && document.hasFocus() && !interrupted) {
-        const panels = openMusePanels();
-        const settings = panels.find(el => /(?:보안 저장소|데이터 관리|secure storage|data controls)/i.test(el.innerText) &&
-          /(?:일반|general)/i.test(el.innerText));
-        if (settings) owned = settings;
-        const data = readMuse();
+      while (Date.now()-start < (background ? 18000 : 7000)) {
+        const current = background ? await stillCurrent() : stillCurrent();
+        if (interrupted || !current || (foregroundRead ? (document.hidden || !document.hasFocus()) :
+            background ? !document.hidden : document.hidden || !document.hasFocus())) return {reason:'museDeferred'};
+        if (/^\/(?:auth|login|logout|sign-in|signin|signup)(?:\/|$)/i.test(location.pathname) ||
+            [...document.querySelectorAll('[data-testid="login-button"],a[href="/login"],a[href="/signin"]')].some(background ? museActive : museVisible) ||
+            museControl(document,'header button,nav button,main button',/^(?:log in|sign in|로그인|ログイン|登录)$/i)) {
+          return {reason:'museLogin'};
+        }
+        if (background && location.href !== 'https://muse.ai/') return {reason:'museDeferred'};
+        const data = readMuse(background,foregroundRead);
         if (data) return data;
+        const panels = background ? backgroundPanels().filter(el=>!foregroundRead||museVisible(el)) : openMusePanels();
+        // Existing settings may still be rendering. Only observe them, even if
+        // they disappear. Never synthesize Escape or dismiss any panel.
+        if (phase === 'idle' && (panels.length || /^\/settings(?:\/|$)/.test(location.pathname) ||
+            document.querySelector('button[aria-expanded="true"][aria-haspopup="menu"]'))) phase = 'observe';
+        if (phase === 'idle') {
+          const editor = document.activeElement;
+          // Empty auto-focused composers are common on a newly opened tab.
+          // Never inspect a draft or dispatch a shortcut to an editor.
+          const editing = editor?.matches('input,textarea,[contenteditable="true"]');
+          if (editing && !editor.matches('textarea:placeholder-shown,[contenteditable="true"]:empty')) {
+            return {reason:'museDeferred'};
+          }
+          const triggers = museSettingsTriggers(background);
+          if (triggers.length === 1 && readyMuseTrigger(triggers[0],background) && (!foregroundRead||museVisible(triggers[0]))) {
+            trigger = triggers[0];
+            phase = 'radix';
+            fallbackAt = Date.now()+600;
+            const box = background ? {left:0,top:0,width:0,height:0} : trigger.getBoundingClientRect();
+            trigger.dispatchEvent(new PointerEvent('pointerdown',{
+              bubbles:true,cancelable:true,composed:true,pointerType:'mouse',isPrimary:true,
+              button:0,buttons:1,ctrlKey:false,clientX:box.left+box.width/2,clientY:box.top+box.height/2
+            }));
+          } else if (!background && !triggers.length) {
+            const direct = museControl(document,navigation+':not([aria-haspopup])',settings);
+            const menu = museControl(document,navigation+',button[aria-haspopup="menu"],button[data-testid="user-menu-button"],button[data-testid="accounts-profile-button"]',
+              /^(?:user menu|account menu|profile menu|account|profile|사용자 메뉴|계정 메뉴|프로필 메뉴|프로필|계정|プロフィール|アカウント|个人资料|账户)$/i, /^(user-menu-button|accounts-profile-button)$/);
+            if (direct) { phase = 'settings'; direct.click(); }
+            else if (menu) { phase = 'menu'; menu.click(); }
+            else if (!background && !editing && Date.now()-start >= 3000) {
+              phase = 'shortcut';
+              document.body.dispatchEvent(new KeyboardEvent('keydown',{
+                key:',',code:'Comma',ctrlKey:true,bubbles:true,cancelable:true,composed:true
+              }));
+            }
+          }
+        } else if (phase === 'radix') {
+          // Radix portals the menu outside the trigger. Match the live ARIA
+          // relationship and never toggle again once opening has started.
+          if (panels.length || trigger.getAttribute('aria-expanded') === 'true' ||
+              trigger.getAttribute('data-state') === 'open') fallbackAt = 0;
+          if (panels.length === 1 && ownsMuseMenu(trigger,panels[0],background,foregroundRead)) {
+            const items = background ? [...panels[0].querySelectorAll('[role="menuitem"]')].filter(el =>
+              safeMuseControl(el,true) && (!foregroundRead||museVisible(el)) && !el.closest('[data-state="closed"]') &&
+              el.closest('[role="menu"]') === panels[0] &&
+              settings.test((el.getAttribute('aria-label') || el.innerText || el.textContent || '').trim())) : [];
+            const item = background ? (items.length === 1 ? items[0] : null)
+              : museControl(panels[0],'[role="menuitem"]',settings);
+            if (item) { phase = 'settings'; item.click(); }
+          } else if (fallbackAt && Date.now() >= fallbackAt) {
+            fallbackAt = 0;
+            const current = museSettingsTriggers(background);
+            if (current.length === 1 && current[0] === trigger && readyMuseTrigger(trigger,background) && (!foregroundRead||museVisible(trigger))) trigger.click();
+          }
+        } else if (phase === 'menu' && panels.length === 1 && panels[0].matches('[role="menu"],[popover]')) {
+          const item = museControl(panels[0],'button,[role="menuitem"]',settings);
+          if (item) { phase = 'settings'; item.click(); }
+        }
         await new Promise(resolve => setTimeout(resolve,200));
       }
-      return {reason:interrupted ? 'museDeferred' : owned ? 'museUsageMissing' : 'museShortcutFailed'};
+      return {reason:phase === 'observe' ? 'museDeferred' : (phase === 'menu' || phase === 'radix') ? 'museSettingsMissing'
+        : phase === 'settings' || (background ? backgroundPanels() : openMusePanels()).length ? 'museUsageMissing' : 'museShortcutFailed'};
     } finally {
       for (const type of events) document.removeEventListener(type,interrupt,true);
-      if (owned && stillCurrent() && !interrupted && !document.hidden && document.hasFocus() &&
-          openMusePanels().at(-1) === owned) {
-        const focus = document.activeElement;
-        (owned.contains(focus) ? focus : owned).dispatchEvent(keyEvent('Escape','Escape',false));
-      }
     }
   };
   globalThis.__parseResetTimestamp = parseResetTimestamp;

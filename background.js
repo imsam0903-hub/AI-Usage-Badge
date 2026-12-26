@@ -174,14 +174,178 @@ async function requestUsage(page,sender,msg,provider,scope,profile,guard){
   running.set(key,task);
   try{return await task;}finally{if(running.get(key)===task)running.delete(key);}
 }
+// A separate capability for the temporary Muse tab explicitly requested by the dashboard.
+const museJobs = new Map();
+let museFocusEpoch=0, museActivationEpoch=0;
+const museActivationLog=[];
+chrome.windows?.onFocusChanged?.addListener(id=>{
+  museFocusEpoch++;
+  for(const job of museJobs.values()) if(id!==job.windowId){job.abandoned=true;}
+});
+function releaseMuseTab(id) { museJobs.delete(id); }
+function museLoginRedirect(job,url) {
+  return url?.startsWith(job.provider.url) &&
+    /^(auth|login|sign-in|signin|signup)(?:[/?#]|$)/i.test(url.slice(job.provider.url.length));
+}
+chrome.tabs.onActivated.addListener(({tabId,windowId})=>{
+  museActivationLog.push({tabId,windowId,at:++museActivationEpoch});
+  if(museActivationLog.length>32)museActivationLog.shift();
+  for(const job of museJobs.values()){
+    if(job.windowId===windowId && tabId!==job.id) {
+      if(!(job.restoring&&tabId===job.dashboardId)){job.abandoned=true;}
+    }
+  }
+});
+chrome.tabs.onRemoved.addListener(releaseMuseTab);
+chrome.tabs.onDetached?.addListener(releaseMuseTab);
+chrome.tabs.onMoved?.addListener(releaseMuseTab);
+chrome.tabs.onUpdated.addListener((id,change)=>{
+  const job = museJobs.get(id);
+  if (!job)return;
+  if (!job.ready && museLoginRedirect(job,change.url)) {job.login=true;return;}
+  if (change.pinned || (change.url && change.url!==job.provider.url && (job.ready||change.url!=='about:blank')) ||
+      (job.ready && change.status==='loading')) {job.abandoned=true;releaseMuseTab(id);}
+});
+chrome.permissions.onRemoved.addListener(change=>{
+  for (const job of museJobs.values()) {
+    if (change.origins?.includes(originPattern(job.provider))) job.cancelled = true;
+  }
+});
+async function ownedMuseTab(job) {
+  if (museJobs.get(job.id) !== job || job.abandoned) return null;
+  const tab = await chrome.tabs.get(job.id).catch(()=>null);
+  if (museLoginRedirect(job,tab?.pendingUrl || tab?.url)) job.login = true;
+  if (museJobs.get(job.id) !== job || job.abandoned || !tab || !tab.active || tab.incognito || tab.pinned ||
+      tab.windowId!==job.windowId || (tab.pendingUrl&&tab.pendingUrl!==job.provider.url&&!museLoginRedirect(job,tab.pendingUrl)) ||
+      (tab.url&&tab.url!==job.provider.url&&tab.url!=='about:blank'&&!museLoginRedirect(job,tab.url))) {
+    releaseMuseTab(job.id);
+    return null;
+  }
+  return tab;
+}
+async function museForegroundOwned(job){
+  if(job.abandoned || museFocusEpoch!==job.focusEpoch)return false;
+  const win=await chrome.windows.get(job.windowId).catch(()=>null);
+  const prev=await chrome.tabs.get(job.dashboardId).catch(()=>null);
+  return !!win?.focused&&!win.incognito&&!!prev&&!prev.incognito&&prev.windowId===job.windowId &&
+    prev.url===chrome.runtime.getURL('dashboard.html')&&museJobs.get(job.id)===job&&!job.abandoned&&museFocusEpoch===job.focusEpoch;
+}
+async function returnMuseDashboard(job){
+  if(!await museForegroundOwned(job))return false;
+  const tab=await ownedMuseTab(job);
+  if(!tab||!await museForegroundOwned(job))return false;
+  job.restoring=true;
+  await chrome.tabs.update(job.dashboardId,{active:true});
+  const prev=await chrome.tabs.get(job.dashboardId).catch(()=>null);
+  const current=await chrome.tabs.get(job.id).catch(()=>null);
+  const win=await chrome.windows.get(job.windowId).catch(()=>null);
+  if(!prev?.active||!win?.focused||job.abandoned||museFocusEpoch!==job.focusEpoch)return false;
+  if(current&&!current.active&&!current.incognito&&!current.pinned&&current.windowId===job.windowId&&
+      (current.url===job.provider.url||current.pendingUrl===job.provider.url||museLoginRedirect(job,current.url)||museLoginRedirect(job,current.pendingUrl)) &&
+      museJobs.get(job.id)===job)await chrome.tabs.remove(job.id);
+  return true;
+}
+async function authorizedMuseRead(job) {
+  if (!job || job.cancelled || !job.ready || Date.now() >= job.end ||
+      !(await safeConfig(job.provider)).enabled || !await museForegroundOwned(job)) return false;
+  const tab = await ownedMuseTab(job);
+  return !job.cancelled && tab?.url === job.provider.url && !tab.pendingUrl && Date.now() < job.end && await museForegroundOwned(job);
+}
+async function refreshMuse(provider, sender, msg) {
+  const fail = reason => ({ok:false,reason});
+  const dashboardId = sender.tab?.id ?? msg.dashboardId;
+  const start = msg.clickedAt;
+  if (msg.manual !== true || !Number.isFinite(start) || start > Date.now() ||
+      Date.now()-start > 2000 || sender.tab?.incognito || !Number.isInteger(dashboardId) ||
+      lookupLocks.has('muse')) return fail('museDeferred');
+  lookupLocks.add('muse');
+  let job;
+  try {
+    const dashboard = await chrome.tabs.get(dashboardId);
+    const windowId = dashboard.windowId;
+    const win = await chrome.windows.get(windowId);
+    if (!win.focused || win.incognito || dashboard.incognito || !dashboard.active) return fail('museDeferred');
+    const previousAt = await enqueueUsage(async () => {
+      const latest = (await chrome.storage.session.get(latestKey))[latestKey];
+      if (latest?.muse && latest.muse.at <= start) {
+        latest.muse.stale = true;
+        await chrome.storage.session.set({[latestKey]:latest});
+      }
+      return latest?.muse?.at || 0;
+    });
+    if (!(await safeConfig(provider)).enabled) return fail('permissionNeeded');
+    if (Date.now()-start > 3000) return fail('timeout');
+    const focusEpoch=museFocusEpoch,activationEpoch=museActivationEpoch;
+    if(!(await chrome.tabs.get(dashboardId)).active||!(await chrome.windows.get(windowId)).focused)return fail('museDeferred');
+    const created=await chrome.tabs.create({windowId,url:provider.url,active:true}).catch(()=>null);
+    if(!Number.isInteger(created?.id)||!created.active||created.incognito||created.windowId!==windowId)return fail('tabCreate');
+    job={id:created.id,windowId,dashboardId,provider,nonce:crypto.randomUUID(),end:start+30000,focusEpoch,
+      abandoned:museFocusEpoch!==focusEpoch || museActivationLog.some(e=>e.at>activationEpoch&&e.windowId===windowId&&e.tabId!==created.id)};
+    museJobs.set(job.id,job);
+    while (Date.now() < job.end-3000) {
+      const tab = await ownedMuseTab(job);
+      if (!tab || !await museForegroundOwned(job)) return fail(job.login?'museLogin':'museDeferred');
+      if(job.login)return fail('museLogin');
+      if (job.cancelled || !(await safeConfig(provider)).enabled) return fail('permissionNeeded');
+      if (tab.url === provider.url && !tab.pendingUrl && tab.status === 'complete') {
+        job.ready = true;
+        const sent = Date.now();
+        let result;
+        try {
+          result = await withDeadline(chrome.tabs.sendMessage(job.id,
+            {type:'background-muse-read',nonce:job.nonce,deadline:job.end,foregroundRead:true},{frameId:0}),job.end-sent);
+        } catch (error) {
+          if (error.message === 'timeout') return fail('timeout');
+          if (!/receiving end does not exist/i.test(error.message)) return fail('connection');
+        }
+        if (job.login) return fail('museLogin');
+        if (job.cancelled || !(await safeConfig(provider)).enabled) return fail('permissionNeeded');
+        if (result) {
+          if (result.nonce !== job.nonce) return fail('failed');
+          if(result.userInterrupted){job.abandoned=true;return fail('museDeferred');}
+          if (result.reason) return fail(recoveryCode(result.reason));
+          const data = sanitizeReading(result.data);
+          const reset = result.data?.resetAt?.[1];
+          if (!Number.isFinite(data?.values[1]) || data.values[0] !== null ||
+              !(result.data.time > previousAt && result.data.time >= sent && result.data.time <= Date.now()) ||
+              data.time !== result.data.time || (Number.isFinite(reset) && reset <= Date.now())) return fail('museUsageMissing');
+          if (!await authorizedMuseRead(job)) return fail(job.cancelled?'permissionNeeded':'museDeferred');
+          await updateUsageInsights('muse',data,job.nonce,tab,job.nonce);
+          const point = (await chrome.storage.session.get(latestKey))[latestKey]?.muse;
+          if (!point || point.stale || point.scope !== job.nonce || point.at !== data.time ||
+              point.used?.[1] !== data.values[1]) return fail('failed');
+          return {ok:true,reason:'ok',at:point.at,weekly:point.used[1]};
+        }
+      }
+      await delay(300);
+    }
+    return fail('timeout');
+  } finally {
+    let returned=true;
+    if(job){
+      // A trusted user interaction or a different active tab/window transfers ownership.
+      returned=!job.abandoned&&await returnMuseDashboard(job).catch(()=>false);
+      releaseMuseTab(job.id);
+    }
+    lookupLocks.delete('muse');
+    if(!returned)return fail('museDeferred');
+  }
+}
 chrome.runtime.onMessage.addListener((msg,sender,reply)=>{
+  if(msg?.type==='authorize-muse-read'){
+    const job=museJobs.get(sender.tab?.id);
+    if(!job || sender.id!==chrome.runtime.id || sender.tab.incognito || sender.frameId!==0 ||
+        sender.url!==job.provider.url || msg.nonce!==job.nonce){reply(false);return;}
+    authorizedMuseRead(job).then(reply,()=>reply(false));return true;
+  }
   if(msg?.type==='usage-config'){
     const provider=trustedProvider(sender);if(!provider)return;
-    safeConfig(provider).then(config=>{if(ownTabs.has(sender.tab.id))config.enabled=false;reply(config);},()=>reply({error:'connection'}));return true;
+    safeConfig(provider).then(config=>{if(ownTabs.has(sender.tab.id)||museJobs.has(sender.tab.id))config.enabled=false;reply(config);},()=>reply({error:'connection'}));return true;
   }
   if(msg?.type==='clear-usage-history' && sender.id===chrome.runtime.id && sender.url===chrome.runtime.getURL('dashboard.html')){
     enqueueUsage(async()=>{
       tabRequest.clear();
+      for(const job of museJobs.values())job.cancelled=true;
       await chrome.storage.local.remove([historyKey,saltKey,alertKey]);
       const session=await chrome.storage.session.get(null);
       await chrome.storage.session.remove([latestKey,diagnosticKey,...Object.keys(session).filter(k=>k.startsWith(recoveryKey+':'))]);
@@ -194,6 +358,11 @@ chrome.runtime.onMessage.addListener((msg,sender,reply)=>{
       await secureReady;
       const provider=builtInServices.find(p=>p.id===msg.providerId);
       if(!provider)return {ok:false,reason:'failed'};
+      if(provider.id==='muse'){
+        if(!await chrome.permissions.contains({origins:[originPattern(provider)]}))return {ok:false,reason:'permissionNeeded'};
+        if(!(await safeConfig(provider)).enabled)return {ok:false,reason:'disabled'};
+        return refreshMuse(provider,sender,msg);
+      }
       const config=await safeConfig(provider);
       if(!config.enabled)return {ok:false,reason:'disabled'};
       const tabs=await chrome.tabs.query({url:[originPattern(provider)]}).catch(()=>[]);
@@ -202,7 +371,6 @@ chrome.runtime.onMessage.addListener((msg,sender,reply)=>{
         const res=await withDeadline(chrome.tabs.sendMessage(tab.id,{type:'trigger-usage-refresh'},{frameId:0}),1200).catch(()=>null);
         if(res?.ok)return {ok:true,reason:'requested'};
       }
-      if(provider.id==='muse')return {ok:false,reason:'museRead'};
       const targetTab=sender.tab || (await chrome.tabs.query({active:true,currentWindow:true}))[0];
       if(!targetTab)return {ok:false,reason:'tabCreate'};
       const start=Date.now();
@@ -221,7 +389,7 @@ chrome.runtime.onMessage.addListener((msg,sender,reply)=>{
   if(!['auto-usage','visible-usage','clear-usage-badge','usage-client-error'].includes(msg?.type))return;
   const provider=trustedProvider(sender);if(!provider)return;
   const tabId=sender.tab.id;
-  if(ownTabs.has(tabId)){reply({reason:'deferred'});return;}
+  if(ownTabs.has(tabId)||museJobs.has(tabId)){reply({reason:'deferred'});return;}
   if(msg.type==='clear-usage-badge'){
     tabRequest.delete(tabId);
     Promise.all([chrome.storage.session.remove(recoveryStorage(tabId)),setUsageBadge(tabId,null)]).then(()=>reply({}),()=>reply({}));return true;

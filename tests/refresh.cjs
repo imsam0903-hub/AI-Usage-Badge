@@ -28,7 +28,7 @@ async function fixture(){
     evaluate(fs.readFileSync(path.join(dir,file),'utf8'));
   }
   evaluate("provider = {id:'chatgpt'}; language='en';");
-  const button=get('refresh-now'), feedback=get('feedback');
+  const button=get('refresh-now'), feedback=get('refresh-feedback');
   const click=()=>button.events.click();
   const expire=(ms)=>{
     const found=[...timers].find(([,timer])=>timer.ms===ms);
@@ -37,6 +37,9 @@ async function fixture(){
     found[1].fn();
   };
 
+  const html=fs.readFileSync(path.join(dir,'dashboard.html'),'utf8');
+  assert.ok(html.indexOf('id="refresh-feedback"') > html.indexOf('id="refresh-now"'));
+  assert.ok(html.indexOf('id="refresh-feedback"') < html.indexOf('id="overview"'));
   const stuck=click();
   assert.equal(button.disabled,true);
   assert.ok(button.classes.has('loading'));
@@ -67,6 +70,28 @@ async function fixture(){
   assert.equal(button.disabled,false);
   assert.ok(!button.classes.has('loading'));
   assert.equal(timers.size,0);
+  evaluate("provider={id:'muse'}; refresh=async()=>{};");
+  chrome.tabs={getCurrent:async()=>({id:4})};
+  const before=count;
+  await button.events.click({isTrusted:false});
+  assert.equal(count,before);
+  const manual=()=>button.events.click({isTrusted:true});
+  send=async()=>({ok:false,reason:'museLogin'});
+  await manual();
+  assert.match(feedback.textContent,/Sign in to Muse/);
+  send=async()=>({ok:true,reason:'requested'});
+  await manual();
+  assert.match(feedback.textContent,/Retry Refresh/);
+  send=never;
+  const pending=manual();
+  await loop();
+  assert.match(feedback.textContent,/returning automatically/);
+  expire(35000);await pending;
+  assert.match(feedback.textContent,/timed out.*Retry/);
+  assert.equal(button.disabled,false);
+  send=async()=>({ok:true,reason:'ok',weekly:31,at:Date.now()});
+  await manual();
+  assert.match(feedback.textContent,/Usage updated.*31%/);
   console.log('dashboard refresh: stalled reply, explicit timeout, retry, correct acknowledgement, stalled redraw OK');
 }
 fixture().catch(error=>{console.error(error);process.exitCode=1;});

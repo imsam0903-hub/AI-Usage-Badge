@@ -1,5 +1,32 @@
 # Changelog / 변경 내역
 
+## 1.9.17
+- Read the verified, visible Settings Usage card using bounded rendered text and the existing strict weekly percentage parser when performing the one-click foreground check.
+- 실제 설정의 보이는 사용량 카드에서만 주간 수치를 읽고, 화면 범위·중복 수치·비활성 상태 검사는 유지합니다.
+
+## 1.9.16
+- Muse dashboard one-click check: temporary visible tab, verified usage, automatic return and owned-tab cleanup; user interruption cancels return.
+- Accept an actually expanded, reciprocal ARIA-linked visible Radix menu even while the trigger reports stale closed state.
+- Muse 실제 사용량 1회 클릭 확인 및 기존 대시보드 자동 복귀. 숨김/비활성 UI는 조작하지 않습니다.
+
+> 1.9.12–1.9.16: internal QA candidates, not publicly released.
+
+## 1.9.15
+- 백그라운드 탭에서 화면 크기 정보가 없어도 열린 Muse 설정의 주간 사용량을 확인합니다.
+- Read weekly usage from open Muse settings when the temporary background tab has no layout boxes.
+
+## 1.9.14
+- 대시보드에서 한 번 누르면 기존 탭을 건드리지 않고 임시 비활성 탭에서 Muse 주간 사용량을 확인합니다.
+- One dashboard click checks Muse weekly usage in a temporary inactive tab, leaving existing tabs untouched.
+
+## 1.9.13
+- Muse 수동 갱신 시 왼쪽 아래 설정 메뉴에서 설정 항목을 여는 동작을 수정했습니다.
+- Fixed manual Muse refresh through the bottom-left Settings menu.
+
+## 1.9.12
+- 대시보드에서 직접 갱신할 때만 현재 창의 Muse 탭을 열거나 활성화합니다. 실제 주간 사용량 확인 결과와 로그인·재시도 안내를 상단에 표시합니다. 권한은 그대로입니다.
+- Manual dashboard refresh opens or activates Muse in the same window and reports the actual weekly reading outcome, sign-in guidance or retry instructions at the top. Permissions are unchanged.
+
 ## 1.9.11
 - 영어 확장 프로그램 이름에 ChatGPT, Gemini, Claude를 명시했습니다. Muse 지원, 한국어 이름, 접근 권한은 그대로입니다.
 
