@@ -24,19 +24,26 @@ function usageDelta(previous, current, index) {
   return b - a;
 }
 
-function forecastUsage(points, index, now = Date.now()) {
+function forecastSeries(points, index, now = Date.now()) {
   const windowMs = index === 1 ? dayMs : hourMs;
   const relevant = points.filter(point => point.at >= now - windowMs && Number.isFinite(point.used[index]));
   const sample = relevant.at(-1);
-  if (!sample || now - sample.at > freshnessMs || !Number.isFinite(sample.used[index])) return null;
-  if (sample.resetAt[index] && sample.resetAt[index] <= now) return null;
-  let first = sample, positive = 0;
+  if (!sample || !Number.isFinite(sample.used[index])) return {count:0,sample:null,first:null,positive:0};
+  let first = sample, positive = 0, count = 1;
   for (let i = relevant.length - 1; i > 0; i--) {
     const delta = usageDelta(relevant[i - 1], relevant[i], index);
     if (delta === null) break;
     first = relevant[i - 1];
+    count++;
     if (delta > 0) positive++;
   }
+  return {count,sample,first,positive};
+}
+
+function forecastUsage(points, index, now = Date.now()) {
+  const {sample,first,positive} = forecastSeries(points,index,now);
+  if (!sample || now - sample.at > freshnessMs) return null;
+  if (sample.resetAt[index] && sample.resetAt[index] <= now) return null;
   const span = sample.at - first.at;
   if (span < 5 * 60000 || positive < 1) return null;
   const rate = (sample.used[index] - first.used[index]) * hourMs / span;
@@ -53,7 +60,8 @@ function usagePatterns(points, now = Date.now(), index = 0) {
   const dayKey = date => [date.getFullYear(), date.getMonth(), date.getDate()].join('/');
   const byDay = new Map(days.map(day => [dayKey(day.date),day]));
   const hours = Array(24).fill(0);
-  let increases = 0, previous = null;
+  let increases = 0;
+  const previousByGroup = new Map();
   const observed = Array(24).fill(false);
   for (let i = 0; i < points.length; i++) {
     const point = points[i];
@@ -62,9 +70,10 @@ function usagePatterns(points, now = Date.now(), index = 0) {
     const peak = point.used[0] ?? point.used[1];
     if (day && Number.isFinite(peak)) day.peak = Math.max(day.peak ?? 0, peak);
     if (!Number.isFinite(point.used[index])) continue;
-    const delta = usageDelta(previous, point, index);
-    const prior = previous;
-    previous = point;
+    // Never infer an increase across accounts, documents, or quota resets.
+    const prior = previousByGroup.get(point.group);
+    const delta = usageDelta(prior, point, index);
+    previousByGroup.set(point.group, point);
     if (delta === null) continue;
     const lastDate = new Date(prior.at);
     if (point.at - prior.at > 20 * 60000 &&

@@ -100,3 +100,7 @@ Licensed under the [MIT License](./LICENSE).
 ## 1.9.5 개발 및 확인
 
 파일 수정 후 루트에서 `python build.py`로 배지 실행 파일을 생성합니다. 모의 검사는 `node tests/badge.cjs`와 `node tests/worker.cjs`로 실행합니다.
+
+
+### Local history (1.9.19)
+Enable local usage history in the dashboard. History patterns include all retained groups for each service; forecasts remain limited to the current group. For services where the signed-in account cannot be identified, select the service and enable Single-account continuity only if you use a single account. Use Export history before removing the extension or moving to a new extension ID, then Restore history in the new installation. The 30-day retention window remains unchanged.

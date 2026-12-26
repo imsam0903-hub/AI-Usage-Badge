@@ -191,6 +191,10 @@ Object.assign(usageCopy,{
 
 Object.assign(usageCopy, {"observationsNote": ["Observed samples only. Missing readings leave gaps.", "관측한 기록만 사용합니다. 읽지 못한 구간은 비워 둡니다.", "観測された記録のみを集計し、欠測は空欄になります。", "仅统计观测到的记录，缺失部分留空。", "Nur beobachtete Werte. Fehlende Werte bleiben leer.", "Uniquement les valeurs observées. Les données manquantes restent vides.", "Solo valores observados. Los datos faltantes quedan vacíos.", "Apenas valores observados. Dados ausentes ficam em branco.", "Doar valori observate. Datele lipsă rămân necompletate."], "remainingShort": ["left", "남음", "残り", "剩余", "übrig", "restant", "restante", "restante", "rămas"], "noHourlyData": ["No hourly increases recorded yet. Changes appear as usage grows.", "아직 시간대별 사용량 증가 기록이 없습니다. 사용량이 늘어나면 자동으로 표시됩니다.", "時間帯別の増加記録はまだありません。使用量が増えると自動で表示されます。", "暂无分时用量增长记录。用量增加后会自动显示。", "Noch keine stündlichen Anstiege aufgezeichnet. Werte erscheinen bei steigender Nutzung.", "Aucune hausse horaire enregistrée pour l’instant. Les données apparaîtront avec l’utilisation.", "Aún no hay aumentos por hora registrados. Aparecerán cuando crezca el uso.", "Ainda não há aumentos horários registados. Aparecem à medida que o uso cresce.", "Încă nu există creșteri orare înregistrate. Apar pe măsură ce utilizarea crește."], "heatmapHint": ["Click a day to inspect its peak usage.", "날짜를 클릭하면 해당 일의 최고 사용량을 볼 수 있습니다.", "日付をクリックするとその日のピーク使用量を確認できます。", "点击日期可查看当天最高用量。", "Klicken Sie auf einen Tag, um den Spitzenwert anzuzeigen.", "Cliquez sur un jour pour voir son pic d’utilisation.", "Haz clic en un día para ver su uso máximo.", "Clique num dia para ver o pico de utilização.", "Apasă pe o zi pentru a vedea vârful de utilizare."], "low": ["Low", "낮음", "低", "低", "Niedrig", "Faible", "Bajo", "Baixo", "Scăzut"], "high": ["High", "높음", "高", "高", "Hoch", "Élevé", "Alto", "Alto", "Ridicat"], "today": ["Today", "오늘", "今日", "今天", "Heute", "Aujourd’hui", "Hoy", "Hoje", "Azi"], "permissionNeeded": ["Site access is not granted yet. Allow access to check usage.", "사이트 접근 권한이 아직 허용되지 않았습니다. 권한을 허용하면 사용량을 확인할 수 있습니다.", "サイトへのアクセスが未許可です。許可すると使用量を確認できます。", "尚未授予网站访问权限。允许后即可查询用量。", "Websitezugriff noch nicht erlaubt. Erlauben Sie den Zugriff zur Prüfung.", "Accès au site non autorisé. Autorisez l’accès pour consulter l’utilisation.", "Aún no se ha concedido acceso al sitio. Permítelo para consultar el uso.", "O acesso ao site ainda não foi permitido. Permita o acesso para ver o uso.", "Accesul la site nu este permis încă. Permite accesul pentru a verifica utilizarea."], "refreshDone": ["Usage updated.", "사용량을 갱신했습니다.", "使用量を更新しました。", "用量已更新。", "Nutzung aktualisiert.", "Utilisation mise à jour.", "Uso actualizado.", "Utilização atualizada.", "Utilizare actualizată."], "customService": ["Custom · Manual", "직접 추가 · 수동 입력", "カスタム・手動入力", "自定义 · 手动记录", "Benutzerdefiniert · Manuell", "Personnalisé · Manuel", "Personalizado · Manual", "Personalizado · Manual", "Personalizat · Manual"], "recentStatus": ["Last check status", "최근 조회 상태", "直近の確認状態", "最近查询状态", "Letzter Prüfstatus", "Dernier état de vérification", "Último estado de consulta", "Último estado de verificação", "Ultima stare de verificare"]});
 
+Object.assign(usageCopy, {"singleAccountHistory": ["Single-account continuity", "단일 계정 연속 기록", "単一アカウントの継続記録", "单一账户连续记录", "Einzelkonto-Verlauf", "Historique de compte unique", "Historial de cuenta única", "Histórico de conta única", "Istoric cu un singur cont"], "singleAccountInfo": ["Only enable for a service you use with one account. Unknown-account readings will share a local group across restarts.", "이 서비스에서 한 계정만 사용할 때 켜세요. 계정을 확인할 수 없는 측정값도 재시작 후 같은 로컬 기록에 저장됩니다.", "1つのアカウントのみで使うサービスで有効にしてください。", "仅对使用单一账户的服务启用。", "Nur bei einem einzigen Konto aktivieren.", "Activer uniquement pour un service utilisé avec un seul compte.", "Activa solo si usas una cuenta.", "Ative apenas se usar uma conta.", "Activați numai dacă folosiți un cont."], "singleAccountConfirm": ["You confirm that you use only one account for this service. If you switch accounts, turn this off to avoid mixing readings.", "이 서비스에서 한 계정만 사용하는 것이 맞나요? 다른 계정으로 전환할 때는 이 기능을 꺼 주세요.", "このサービスを1つのアカウントのみで利用しますか？", "确认只使用一个账户？切换时请关闭。", "Nur ein Konto? Bei Kontowechsel deaktivieren.", "Confirmez un seul compte pour ce service.", "¿Confirmas que usas una sola cuenta?", "Confirma que usa uma única conta?", "Confirmați folosirea unui singur cont?"], "retainedGroups": ["Record groups", "보존 기록 그룹", "保存記録グループ", "记录组", "Verlaufsgruppen", "Groupes de relevés", "Grupos de registros", "Grupos de registos", "Grupuri de observații"], "unverifiedIncluded": ["Includes unidentified-account records; increases only within a group", "계정 미확인 기록 포함 · 같은 그룹 안에서만 증가량 계산", "未確認アカウントを含む・グループ内のみ集計", "含未确认账户记录，仅在组内计算", "Unbekannte Konten enthalten; Zunahme nur innerhalb einer Gruppe", "Comptes non identifiés inclus ; calcul par groupe", "Incluye cuentas no identificadas; cálculo dentro de cada grupo", "Inclui contas não identificadas; cálculo por grupo", "Include conturi neidentificate; calcul în cadrul grupului"], "exportHistory": ["Export history", "기록 백업", "履歴を書き出す", "导出记录", "Verlauf exportieren", "Exporter l’historique", "Exportar historial", "Exportar histórico", "Exportă istoricul"], "importHistory": ["Restore history", "기록 복원", "履歴を復元", "恢复记录", "Verlauf wiederherstellen", "Restaurer l’historique", "Restaurar historial", "Restaurar histórico", "Restaurează istoricul"], "exportedHistory": ["History backup downloaded.", "기록 백업 파일을 내려받았습니다.", "履歴をダウンロードしました。", "已下载记录备份。", "Sicherung heruntergeladen.", "Sauvegarde téléchargée.", "Copia descargada.", "Cópia descarregada.", "Copie descărcată."], "restoredHistory": ["New observations restored:", "추가 복원한 관측 수:", "復元した記録数:", "恢复的记录数：", "Wiederhergestellte Beobachtungen:", "Relevés restaurés :", "Observaciones restauradas:", "Observações restauradas:", "Observații restaurate:"], "invalidBackup": ["Could not restore. Existing history is unchanged.", "복원하지 못했습니다. 기존 기록은 변경되지 않았습니다.", "復元できませんでした。既存履歴は変更されません。", "无法恢复，现有记录不变。", "Wiederherstellung fehlgeschlagen. Bestehender Verlauf unverändert.", "Restauration impossible. Historique existant inchangé.", "No se pudo restaurar. Historial existente intacto.", "Falha ao restaurar. Histórico existente intacto.", "Restaurare nereușită. Istoricul existent nu s-a modificat."]});
+
+Object.assign(usageCopy, {"forecastComparable": ["Comparable recent readings in current group", "현재 그룹의 최근 비교 가능 관측 수", "現在のグループで比較可能な最近の記録", "当前组中可比较的近期记录", "Vergleichbare aktuelle Messwerte der Gruppe", "Relevés récents comparables du groupe", "Lecturas recientes comparables del grupo", "Leituras recentes comparáveis do grupo", "Observații recente comparabile din grup"]});
+
 // Read period totals only in the separate usage view.
 (() => {
   const periods = [/5[\s-]*(?:시간|hours?|hr?s?\b)|five[- ]hours?/i, /주간|일주일|1\s*주|주\s*단위|weekly|week\b/i];
@@ -943,27 +947,27 @@ function findBadgePopover(viewWidth, viewHeight, anchor, width, height, alignLef
   element('style',root).textContent = `
     :host{
       color-scheme:light;
-      --panel:#ffffff;--text:#18201d;--border:rgba(15,23,42,.14);--button:#f4f7f5;--button-hover:#e8efeb;
+      --panel:#ffffff;--text:#191919;--border:rgba(15,23,42,.14);--button:#f4f4f4;--button-hover:#e6e6e6;
       --gauge:#ffffff;--gauge-border:rgba(15,23,42,.2);--gauge-border-hover:rgba(15,23,42,.38);
       --gauge-shadow:0 1px 3px rgba(15,23,42,.14);
-      --weekly-color:#10b981;--session-color:#2563eb;--track:rgba(15,23,42,.15);--unknown-track:rgba(15,23,42,.32);
-      --tip-bg:#181c1a;--tip-border:rgba(255,255,255,.14);--panel-shadow:0 8px 28px rgba(0,0,0,.16);
+      --weekly-color:#262626;--session-color:#888888;--track:rgba(15,23,42,.15);--unknown-track:rgba(15,23,42,.32);
+      --tip-bg:#181818;--tip-border:rgba(255,255,255,.14);--panel-shadow:0 8px 28px rgba(0,0,0,.16);
     }
     :host([data-theme="dark"]){
       color-scheme:dark;
-      --panel:#19201e;--text:#f1f6f3;--border:rgba(255,255,255,.18);--button:#25312d;--button-hover:#31413b;
-      --gauge:#141917;--gauge-border:rgba(255,255,255,.28);--gauge-border-hover:rgba(255,255,255,.52);
+      --panel:#202020;--text:#f5f5f5;--border:rgba(255,255,255,.18);--button:#303030;--button-hover:#404040;
+      --gauge:#171717;--gauge-border:rgba(255,255,255,.28);--gauge-border-hover:rgba(255,255,255,.52);
       --gauge-shadow:0 1px 5px rgba(0,0,0,.6);
-      --weekly-color:#34d399;--session-color:#60a5fa;--track:rgba(255,255,255,.14);--unknown-track:rgba(255,255,255,.38);
-      --tip-bg:#141917;--tip-border:rgba(255,255,255,.24);--panel-shadow:0 10px 32px rgba(0,0,0,.58);
+      --weekly-color:#eeeeee;--session-color:#9e9e9e;--track:rgba(255,255,255,.14);--unknown-track:rgba(255,255,255,.38);
+      --tip-bg:#171717;--tip-border:rgba(255,255,255,.24);--panel-shadow:0 10px 32px rgba(0,0,0,.58);
     }
     @media(prefers-color-scheme:dark){:host(:not([data-theme="light"])){
       color-scheme:dark;
-      --panel:#19201e;--text:#f1f6f3;--border:rgba(255,255,255,.18);--button:#25312d;--button-hover:#31413b;
-      --gauge:#141917;--gauge-border:rgba(255,255,255,.28);--gauge-border-hover:rgba(255,255,255,.52);
+      --panel:#202020;--text:#f5f5f5;--border:rgba(255,255,255,.18);--button:#303030;--button-hover:#404040;
+      --gauge:#171717;--gauge-border:rgba(255,255,255,.28);--gauge-border-hover:rgba(255,255,255,.52);
       --gauge-shadow:0 1px 5px rgba(0,0,0,.6);
-      --weekly-color:#34d399;--session-color:#60a5fa;--track:rgba(255,255,255,.14);--unknown-track:rgba(255,255,255,.38);
-      --tip-bg:#141917;--tip-border:rgba(255,255,255,.24);--panel-shadow:0 10px 32px rgba(0,0,0,.58);
+      --weekly-color:#eeeeee;--session-color:#9e9e9e;--track:rgba(255,255,255,.14);--unknown-track:rgba(255,255,255,.38);
+      --tip-bg:#171717;--tip-border:rgba(255,255,255,.24);--panel-shadow:0 10px 32px rgba(0,0,0,.58);
     }}
     section button{color:var(--text)}
     *{box-sizing:border-box} button,section{font:13px/1.45 system-ui,sans-serif}
@@ -998,14 +1002,14 @@ function findBadgePopover(viewWidth, viewHeight, anchor, width, height, alignLef
     .half.unknown{background:repeating-conic-gradient(var(--unknown-track) 0deg 17deg,transparent 17deg 30deg)}
     .tip-line{display:block}
     .tip-line+.tip-line{margin-top:3px}
-    .gauge:focus-visible,button:focus-visible{outline:2px solid #60a5fa;outline-offset:2px}
+    .gauge:focus-visible,button:focus-visible{outline:2px solid #9e9e9e;outline-offset:2px}
     .tip,.usage-panel{
       position:fixed;max-width:calc(100vw - 16px);max-height:calc(100vh - 16px);
       overflow-wrap:anywhere;
     }
     .tip{
       visibility:hidden;pointer-events:none;width:max-content;max-width:min(340px,calc(100vw - 16px));
-      overflow:hidden;padding:6px 10px;border-radius:9px;background:var(--tip-bg);color:#f8fafc;
+      overflow:hidden;padding:6px 10px;border-radius:9px;background:var(--tip-bg);color:#f5f5f5;
       border:1px solid var(--tip-border);
       font:600 12px/1.45 system-ui,sans-serif;text-align:left;box-shadow:0 4px 16px rgba(0,0,0,.45);
     }

@@ -1,3 +1,13 @@
+## 1.9.20
+
+- Show saved observation counts for each quota, plus comparable samples within the current forecast group, regardless of forecast availability.
+- Neutral monochrome light/dark dashboard, settings and in-page badge; warning and critical colors remain distinct.
+
+## 1.9.19
+
+- Show all retained provider observations across document changes without joining unrelated account groups; calculate historical increases within each group only, and keep forecasts scoped to the current account group.
+- Add optional per-service single-account continuity and local history JSON export and validated non-destructive restore.
+
 # Changelog / 변경 내역
 
 ## 1.9.18
