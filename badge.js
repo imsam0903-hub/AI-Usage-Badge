@@ -45,9 +45,9 @@
   const gemini = provider.id === 'gemini';
   const claude = provider.id === 'claude';
   const muse = provider.id === 'muse';
-  let museUserTouched=false;
+  let museUserTouched=false,museInteractionEpoch=0;
   if(muse)for(const eventType of ['pointerdown','keydown','wheel','input']){
-    document.addEventListener(eventType,event=>{if(event.isTrusted)museUserTouched=true;},true);
+    document.addEventListener(eventType,event=>{if(event.isTrusted){museUserTouched=true;museInteractionEpoch++;}},true);
   }
   const cornerPlacement = claude || muse;
   const nameKeys = [gemini ? 'current' : 'session','weekly'];
@@ -412,17 +412,18 @@
     }
     generating=active;
   }
-  async function check(force=false, manual=false){
+  async function check(force=false, manual=false, inlineRestore=false){
     if(!enabled || !connected() || document.visibilityState!=='visible') return;
-    if(busy){if(manual) manualPending=true;return;}
+    if(busy){if(manual&&!inlineRestore) manualPending=true;return;}
     if(!force && (generating || settleTimer)) return;
     force=force || completionPending;
     if(!force && Date.now()-lastCheck<retryAfter) return;
     if (muse && !force && (document.activeElement?.matches('input,textarea,[contenteditable="true"]') ||
         !document.hasFocus()) && !globalThis.readVisiblePlanUsage?.()) return;
     completionPending=false;
-    busy=true; retry.disabled=false;
-    const id=generation;
+    busy=true; retry.disabled=inlineRestore;
+    const id=generation, inlineEpoch=museInteractionEpoch;
+    let inlineState='preexisting';
     status='checking';
     root.querySelector('.guide').textContent=source+' · '+t('checking');
     openUsage.hidden = true;
@@ -433,10 +434,12 @@
       readDashboardOnce=false;
       if (muse && !visible) {
         if (!manual) throw Error('museRead');
-        const result = await globalThis.checkCurrentMuseUsage(() => enabled && id === generation);
+        const result = await globalThis.checkCurrentMuseUsage(() => enabled && id === generation &&
+          (!inlineRestore||museInteractionEpoch===inlineEpoch),false,false,inlineRestore);
         if (id !== generation) return;
         if (!Number.isFinite(result?.values?.[1])) throw Error(result?.reason || 'museUsageMissing');
         visible = result;
+        if(inlineRestore)inlineState=result.restoreState||'failed';
       }
       const profileHash=identity ? Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(identity))),n=>n.toString(16).padStart(2,'0')).join('') : '';
       if(id!==generation) return;
@@ -457,6 +460,14 @@
       status='unknown';
       root.querySelector('.guide').textContent=source+' · '+t('checked');
       openUsage.hidden = muse || /\/usage\/?$/.test(location.pathname);
+      if(inlineRestore){
+        if(inlineState==='failed'){
+          root.querySelector('.guide').textContent=source+' · '+t('museCloseFailed');
+          return {ok:false,reason:'museCloseFailed',at:visible.time};
+        }
+        if(museInteractionEpoch===inlineEpoch&&id===generation&&!document.hidden&&document.hasFocus()&&
+            (inlineState==='closed'||inlineState==='preexisting'))panel.hidden=true;
+      }
       if (muse) return {ok:true,reason:'ok',at:visible.time};
     } catch(error){
       if (isOutdatedUsageTab(error)) retire();
@@ -510,7 +521,7 @@
     if(samples.some(sampleExpired)){expireSamples();display();lastCheck=0;}
     check();
   }
-  retry.onclick=()=>check(true,true);
+  retry.onclick=()=>check(true,true,muse);
   document.addEventListener('visibilitychange',scan,pageListener);
   window.addEventListener('pageshow',scan,pageListener);
   window.addEventListener('focus',scan,pageListener);

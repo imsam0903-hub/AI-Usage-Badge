@@ -280,6 +280,64 @@ async function run(name){
   }
   panels=[panel];controls=[];const priorTouch=session[key].muse.at;
   assert.match(await run('user-touch'),/Retry/);assert.equal(session[key].muse.at,priorTouch);
+
+  // Real in-page entrypoint: use the installed generated badge's Refresh button.
+  // Model the app's actual visible Settings dialog and exact close control.
+  windowRead=true;visible=true;focus=true;destination.active=true;dashboard.active=false;allowed=true;
+  panels=[];controls=[];
+  content.forEach(fn=>fn({type:'usage-config-changed',config:{enabled:true}},{id:'test'},()=>{}));
+  await tick();
+  const extensionHost=doc.documentElement.children.find(n=>n.shadowRoot);
+  assert.ok(extensionHost?.shadowRoot);
+  const badgePanel=extensionHost.shadowRoot.querySelector('section');
+  const gauge=extensionHost.shadowRoot.querySelector('.gauge');
+  const recheck=badgePanel.children.filter(n=>n.tag==='button')[1];
+  assert.ok(recheck?.onclick);
+  const closeButton=element({innerText:'닫기',textContent:'닫기',
+    getAttribute:k=>k==='aria-label'?'닫기':k==='type'?'button':null,
+    closest:s=>s==='[role="dialog"],dialog,[aria-modal="true"]'?panel:null,
+    click(){calls.push('close');if(scenario!=='inline-stuck'){panels=[];openedAt=undefined;}}});
+  const unrelatedClose={...closeButton,click(){calls.push('other-close');}};
+  const oldQuery=panel.querySelectorAll;
+  panel.querySelectorAll=s=>s==='button,[role="button"]'?
+    (scenario==='inline-no-close'?[]:scenario==='inline-ambiguous'?[closeButton,unrelatedClose]:[closeButton]):oldQuery.call(panel,s);
+  panel.matches=s=>s.includes('[role="dialog"]')&&scenario!=='closed-dialog';
+  const originalItemClick=item.click;
+  item.click=()=>{originalItemClick();if(scenario==='inline-interrupt')interrupt({isTrusted:true});};
+  const oldRuntimeSend=badge.chrome.runtime.sendMessage;
+  badge.chrome.runtime.sendMessage=async m=>{
+    if(scenario==='inline-after-read-touch'&&m.type==='visible-usage')earlyTouch({isTrusted:true});
+    return oldRuntimeSend(m);
+  };
+  async function inline(name,preexisting=false){
+    scenario=name;now+=1000;calls.length=0;openedAt=undefined;
+    windowRead=true;visible=true;focus=true;destination.active=true;dashboard.active=false;destination.url=url;allowed=true;
+    doc.activeElement=null;badge.getComputedStyle=()=>({visibility:'visible'});
+    controls=[trigger];portal.id='radix-menu';attrs['data-state']='closed';attrs['aria-expanded']='false';delete attrs['aria-controls'];
+    panels=preexisting?[panel]:[];
+    if(badgePanel.hidden)gauge.onclick();
+    assert.equal(badgePanel.hidden,false);
+    const result=await recheck.onclick();
+    windowRead=false;
+    return result;
+  }
+  let local=await inline('inline-owned');
+  assert.equal(local?.ok,true);assert.deepEqual(calls,['down','item','close']);
+  assert.equal(panels.length,0);assert.equal(badgePanel.hidden,true);assert.equal(gauge.attrs['aria-expanded'],'false');
+  const inlineAt=session[key].muse.at;assert.equal(session[key].muse.used[1],31);
+  local=await inline('inline-preexisting',true);
+  assert.equal(local?.ok,true);assert.deepEqual(calls,[]);assert.equal(panels[0],panel);
+  assert.equal(badgePanel.hidden,true);assert.ok(session[key].muse.at>inlineAt);
+  for(const failureMode of ['inline-no-close','inline-ambiguous','inline-stuck']){
+    local=await inline(failureMode);
+    assert.equal(local?.reason,'museCloseFailed',failureMode);assert.equal(panels[0],panel);
+    assert.equal(badgePanel.hidden,false);assert.deepEqual(calls,failureMode==='inline-stuck'?['down','item','close']:['down','item']);
+  }
+  local=await inline('inline-interrupt');
+  assert.equal(local?.ok,false);assert.deepEqual(calls,['down','item']);assert.equal(panels[0],panel);assert.equal(badgePanel.hidden,false);
+  local=await inline('inline-after-read-touch');
+  assert.equal(local?.ok,true);assert.deepEqual(calls,['down','item','close']);assert.equal(panels.length,0);assert.equal(badgePanel.hidden,false);
+  console.log('Existing Muse chat in-page badge Refresh: owned dialog closes and compact badge restores; pre-existing, ambiguous, stuck and interrupted cases protected');
   console.log('Foreground Radix reciprocal ARIA, scoped rendered Usage card text when structural traversal is empty, ordinary visible guards, automatic return and owned cleanup, user tab/focus/input interruption OK');
   console.log('Muse dashboard → worker → badge → weekly DOM: one click, permitted activation, automatic return, owned cleanup, takeover, navigation, grants, retries, stale, timeout, login, ambiguity, interruption OK');
 })().catch(error=>{console.error(error);process.exitCode=1;});
