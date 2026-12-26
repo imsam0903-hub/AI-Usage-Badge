@@ -9,13 +9,13 @@ function enqueueUsage(task) {
   return next;
 }
 
-async function accountGroup(service, profile, tab, track) {
+async function accountGroup(service, profile, tab, track, confirmedSingle = false) {
   if (track) {
     const saved = (await chrome.storage.local.get(saltKey))[saltKey];
     if (saved) salt = saved;
     else await chrome.storage.local.set({[saltKey]:salt});
   }
-  const identity = typeof profile === 'string' && profile.trim() ? profile.slice(0,512) : 'tab:' + tab.id;
+  const identity = confirmedSingle ? 'single-account-confirmed:v1' : (typeof profile === 'string' && profile.trim() ? profile.slice(0,512) : 'tab:' + tab.id);
   const digest = await crypto.subtle.digest('SHA-256',new TextEncoder().encode(salt + '|' + service + '|' + identity));
   return Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2,'0')).join('');
 }
@@ -23,7 +23,7 @@ async function accountGroup(service, profile, tab, track) {
 async function setUsageBadge(tabId, value) {
   const text = Number.isFinite(value) ? Math.round(value)+'%' : '';
   await chrome.action.setBadgeText({tabId,text});
-  if (text) await chrome.action.setBadgeBackgroundColor({tabId,color:value >= 90 ? '#a43330' : value >= 75 ? '#825505' : '#215b58'});
+  if (text) await chrome.action.setBadgeBackgroundColor({tabId,color:value >= 90 ? '#a43330' : value >= 75 ? '#825505' : '#353535'});
 }
 
 async function updateUsageInsights(service, data, profile, tab, scope) {
@@ -34,10 +34,12 @@ async function updateUsageInsights(service, data, profile, tab, scope) {
     const options = (await chrome.storage.local.get(preferenceKey))[preferenceKey] || {};
     const track = options.history === true;
     if (!Number.isInteger(tab.id)) return;
-    const group = await accountGroup(service, profile, tab, track);
+    const confirmedSingle = track && profile === scope && options.singleAccountHistory?.[service] === true;
+    const group = await accountGroup(service, profile, tab, track, confirmedSingle);
     const at = Number.isFinite(data.time) ? data.time : Date.now();
     const point = {
-      at, group, used, documentOnly:profile === scope,
+      at, group, used, documentOnly:profile === scope && !confirmedSingle,
+      accountUnverified:profile === scope, confirmedSingle,
       resets:[0,1].map(i => typeof data.resets?.[i] === 'string' ? data.resets[i].slice(0,100) : null),
       resetAt:[0,1].map(i => Number.isFinite(data.resetAt?.[i]) && data.resetAt[i] >= at && data.resetAt[i] < at + 8*dayMs ? data.resetAt[i] : null)
     };
@@ -54,6 +56,53 @@ async function updateUsageInsights(service, data, profile, tab, scope) {
       await chrome.storage.local.set({[historyKey]:history});
     }
     await sendUsageAlerts();
+  });
+}
+
+// Backups remain on this device unless the user explicitly moves the downloaded file.
+// The salt is a random local identifier; no raw account identifiers are exported.
+async function restoreUsageHistory(payload, now = Date.now()) {
+  if (!payload || payload.schema !== 1 || !payload.history || typeof payload.history !== 'object' || Array.isArray(payload.history)) throw Error('invalid backup');
+  if (payload.salt != null && (typeof payload.salt !== 'string' || !/^[0-9a-f-]{36}$/i.test(payload.salt))) throw Error('invalid salt');
+  const allowed = new Set(builtInServices.map(p=>p.id));
+  const incoming = {};
+  for (const [service, list] of Object.entries(payload.history)) {
+    if (!allowed.has(service) || !Array.isArray(list) || list.length > 6000) throw Error('invalid provider');
+    incoming[service] = list.map(p => {
+      if (!p || !Number.isFinite(p.at) || p.at <= 0 || p.at > now + 5*60000 ||
+          typeof p.group !== 'string' || !/^[0-9a-f]{64}$/i.test(p.group) ||
+          !Array.isArray(p.used) || p.used.length !== 2 ||
+          !p.used.some(Number.isFinite) ||
+          p.used.some(v=>v!==null && (!Number.isFinite(v) || v<0 || v>100)) ||
+          !Array.isArray(p.resetAt) || p.resetAt.length !== 2 ||
+          p.resetAt.some(v=>v!==null && (!Number.isFinite(v) || v<p.at || v>p.at+8*dayMs)) ||
+          !Array.isArray(p.resets) || p.resets.length !== 2 ||
+          p.resets.some(v=>v!==null && (typeof v!=='string' || v.length>100))) throw Error('invalid observation');
+      return {at:p.at,group:p.group,used:p.used.slice(),documentOnly:p.documentOnly===true,
+        accountUnverified:p.accountUnverified===true || p.documentOnly===true,
+        confirmedSingle:p.confirmedSingle===true,resets:p.resets.slice(),resetAt:p.resetAt.slice()};
+    }).filter(p=>p.at>=now-historyRetention);
+  }
+  return enqueueUsage(async()=>{
+    const stored = await chrome.storage.local.get([historyKey,saltKey]);
+    const existing = stored[historyKey] || {};
+    const merged = {...existing};
+    let imported=0;
+    for(const [service,list] of Object.entries(incoming)){
+      const old=Array.isArray(existing[service]) ? existing[service] : [];
+      const byKey=new Map(old.map(p=>[p.group+':'+p.at,p]));
+      for(const p of list){
+        const key=p.group+':'+p.at;
+        if(!byKey.has(key)){byKey.set(key,p);imported++;}
+      }
+      merged[service]=[...byKey.values()].filter(p=>p.at>=now-historyRetention).sort((a,b)=>a.at-b.at).slice(-6000);
+    }
+    const hasExisting=Object.values(existing).some(list=>Array.isArray(list)&&list.length);
+    const update={[historyKey]:merged};
+    if(!hasExisting && payload.salt){update[saltKey]=payload.salt;}
+    await chrome.storage.local.set(update);
+    if(update[saltKey]) salt=update[saltKey];
+    return {ok:true,imported};
   });
 }
 

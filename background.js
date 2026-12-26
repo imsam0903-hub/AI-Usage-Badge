@@ -342,6 +342,9 @@ chrome.runtime.onMessage.addListener((msg,sender,reply)=>{
     const provider=trustedProvider(sender);if(!provider)return;
     safeConfig(provider).then(config=>{if(ownTabs.has(sender.tab.id)||museJobs.has(sender.tab.id))config.enabled=false;reply(config);},()=>reply({error:'connection'}));return true;
   }
+  if(msg?.type==='restore-usage-history' && sender.id===chrome.runtime.id && sender.url===chrome.runtime.getURL('dashboard.html')){
+    restoreUsageHistory(msg.backup).then(reply,()=>reply({ok:false}));return true;
+  }
   if(msg?.type==='clear-usage-history' && sender.id===chrome.runtime.id && sender.url===chrome.runtime.getURL('dashboard.html')){
     enqueueUsage(async()=>{
       tabRequest.clear();

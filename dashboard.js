@@ -47,6 +47,48 @@ for (const key of ['language','theme',...flags]) {
   });
 }
 
+$('single-account').addEventListener('change', async () => {
+  const selected = provider;
+  const enabled = $('single-account').checked;
+  if (!selected || selected.custom || (enabled && !window.confirm(t('singleAccountConfirm')))) {
+    $('single-account').checked = Boolean(selected && options.singleAccountHistory?.[selected.id] === true);
+    return;
+  }
+  settingsWrite = settingsWrite.catch(()=>{}).then(async()=>{
+    const previous=(await chrome.storage.local.get(preferenceKey))[preferenceKey]||{};
+    await chrome.storage.local.set({[preferenceKey]:{...previous,
+      singleAccountHistory:{...previous.singleAccountHistory,[selected.id]:enabled}}});
+  });
+  try {await settingsWrite;$('feedback').textContent=t('saved');await refresh();}
+  catch {$('feedback').textContent=t('saveError');await refresh();}
+});
+
+$('export-history').addEventListener('click', async()=>{
+  try {
+    const stored=await chrome.storage.local.get([historyKey,'usage-insight-salt']);
+    const backup={schema:1,exportedAt:Date.now(),salt:stored['usage-insight-salt']||null,history:stored[historyKey]||{}};
+    const url=URL.createObjectURL(new Blob([JSON.stringify(backup)],{type:'application/json'}));
+    const link=document.createElement('a');
+    link.href=url;link.download='AI-Usage-Badge-history-'+new Date().toISOString().slice(0,10)+'.json';
+    document.body.append(link);link.click();link.remove();
+    setTimeout(()=>URL.revokeObjectURL(url),1000);
+    $('feedback').textContent=t('exportedHistory');
+  } catch {$('feedback').textContent=t('saveError');}
+});
+$('import-history').addEventListener('click',()=>$('history-file').click());
+$('history-file').addEventListener('change',async()=>{
+  const file=$('history-file').files?.[0];
+  $('history-file').value='';
+  if(!file)return;
+  try {
+    if(file.size>8*1024*1024)throw Error('large backup');
+    const backup=JSON.parse(await file.text());
+    const result=await chrome.runtime.sendMessage({type:'restore-usage-history',backup});
+    if(!result?.ok)throw Error('invalid backup');
+    await refresh();$('feedback').textContent=t('restoredHistory')+' '+result.imported;
+  } catch {$('feedback').textContent=t('invalidBackup');}
+});
+
 $('clear').addEventListener('click', async () => {
   if (!window.confirm(t('clearConfirm'))) return;
   try {
@@ -313,7 +355,7 @@ function drawSummary(latest, now) {
   }
 }
 
-function drawForecast(points, latest, now) {
+function drawForecast(points, latest, now, retained = points) {
   const area = $('forecast');
   area.replaceChildren();
   if (!options.history) {
@@ -324,12 +366,15 @@ function drawForecast(points, latest, now) {
     const row = item(area,'div','','prediction');
     const head = item(row,'div','','prediction-head');
     item(head,'strong',t(index ? 'weeklyETA' : 'timeline'));
+    const storedCount = retained.filter(point => Number.isFinite(point.used[index])).length;
+    const currentCount = forecastSeries(points,index,now).count;
+    item(head,'span',t('observations')+' · '+storedCount,'pill neutral');
+    item(row,'p',t('forecastComparable')+' · '+currentCount,'detail-line is-muted');
     const forecast = latest?.stale ? null : forecastUsage(points,index,now);
     if (!forecast) {
       const readings = points.filter(point => Number.isFinite(point.used[index]));
       const last = readings.at(-1);
       const message = latest?.stale || (last && now - last.at > freshnessMs) ? 'stale' : 'pacePending';
-      item(head,'span',t('observations')+' · '+readings.length,'pill neutral');
       item(row,'p',t(message));
       continue;
     }
@@ -427,7 +472,7 @@ function drawPatterns(points, now) {
   detailMap.className = 'detail-line' + (defaultDetail === t('heatmapHint') ? ' is-muted' : '');
 
   const totalHours = pattern.hours.reduce((a,b) => a + b, 0);
-  const obsSummary = t('observations') + ' · ' + points.length + (points.at(-1)?.documentOnly ? ' · ' + t('documentOnly') : '');
+  const obsSummary = t('observations') + ' · ' + points.length + ' · ' + t('retainedGroups') + ' ' + new Set(points.map(p=>p.group)).size + (points.some(p=>p.documentOnly || p.accountUnverified) ? ' · ' + t('unverifiedIncluded') : '');
   if (totalHours <= 0) {
     hours.classList.add('is-empty');
     item(hours,'p',t('noHourlyData'),'hours-empty-msg');
@@ -502,6 +547,9 @@ async function refresh() {
     [...builtInAvailable].sort((a,b) => (latest[b.id]?.at || 0) - (latest[a.id]?.at || 0))[0] ||
     available[0] || null;
 
+  $('single-account-provider').textContent = provider && !provider.custom ? provider.name : '';
+  $('single-account').checked = Boolean(provider && options.singleAccountHistory?.[provider.id] === true);
+  $('single-account').disabled = !options.history || !provider || Boolean(provider.custom);
   $('providers').replaceChildren();
   for (const entry of available) {
     const historyList = (local[historyKey]?.[entry.id] || []).filter(pt => pt.at >= now - historyRetention);
@@ -582,8 +630,9 @@ async function refresh() {
 
   const displayPoint = provider.id === 'muse' && !provider.granted && point ? {...point,stale:true} : point;
   drawSummary(displayPoint, now);
-  drawForecast(points, displayPoint, now);
-  drawPatterns(points, now);
+  drawForecast(points, displayPoint, now, history);
+  // Patterns cover the entire retained service history; forecasts stay tied to the current account group.
+  drawPatterns(history, now);
 }
 
 chrome.storage.onChanged.addListener((changes,area) => {

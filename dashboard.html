@@ -123,7 +123,17 @@
           </span>
           <input type="checkbox" id="history" class="switch-input">
         </label>
+          <label class="switch-row">
+            <span class="switch-text">
+              <span class="switch-title"><span data-text="singleAccountHistory">Single-account continuity</span> · <span id="single-account-provider"></span></span>
+              <span class="switch-desc" data-text="singleAccountInfo">Only turn on for a service used with one account.</span>
+            </span>
+            <input type="checkbox" id="single-account" class="switch-input">
+          </label>
         <div class="pref-actions">
+          <button type="button" id="export-history" class="history-btn" data-text="exportHistory">Export history</button>
+          <button type="button" id="import-history" class="history-btn" data-text="importHistory">Import history</button>
+          <input type="file" id="history-file" accept=".json,application/json" hidden>
           <button type="button" id="clear" class="danger-btn" data-text="clear">사용 기록 지우기</button>
         </div>
       </div>

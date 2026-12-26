@@ -60,3 +60,7 @@ All data is stored strictly inside your local Chrome profile with `TRUSTED_CONTE
 ### 5. 사용자 제어 및 삭제
 - 사용자는 언제든 대시보드에서 사용 기록 저장을 끄거나 기록을 삭제할 수 있으며, `chrome://extensions`에서 사이트 권한을 철회하거나 확장 프로그램을 제거하여 모든 로컬 데이터를 삭제할 수 있습니다.
 
+
+
+### History continuity and backups
+The opt-in 30-day local history survives page and extension reloads when the extension ID stays the same. The dashboard includes retained observation groups while computing increments only within a group. A per-service optional single-account setting groups unidentified readings for a user-confirmed single account; disable it when switching accounts. A user-triggered JSON backup contains only usage percentages, observation and reset timestamps, salted group identifiers, and a random local salt; it must be kept private. Restore merges valid observations locally, does not transmit data, and does not overwrite existing observations. Uninstalling or loading under a different extension ID requires a manual backup and restore.
