@@ -1,5 +1,9 @@
 # Changelog / 변경 내역
 
+## 1.9.18
+- On an explicit in-page Muse refresh, close only an owned newly-opened Settings dialog and collapse the badge after verifying a fresh reading and dialog closure. Never close pre-existing settings or take over after a user interaction.
+- Muse 채팅 화면의 배지에서 직접 갱신한 뒤, 이번 조회로 연 설정 창만 닫고 배지를 간결하게 복귀합니다. 기존 설정 또는 사용자 조작은 보존합니다.
+
 ## 1.9.17
 - Read the verified, visible Settings Usage card using bounded rendered text and the existing strict weekly percentage parser when performing the one-click foreground check.
 - 실제 설정의 보이는 사용량 카드에서만 주간 수치를 읽고, 화면 범위·중복 수치·비활성 상태 검사는 유지합니다.

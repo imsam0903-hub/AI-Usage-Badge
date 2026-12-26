@@ -394,7 +394,31 @@
         label.test(museLabel(el))));
     return matches.length === 1 ? matches[0] : null;
   }
-  globalThis.checkCurrentMuseUsage = async function(stillCurrent, background=false, foregroundRead=false) {
+  // In-page refresh may close only a Settings dialog opened by that explicit
+  // click. The dashboard's temporary-tab path keeps its existing ownership rules.
+  const museSettingsTitle=/^(?:settings|설정|設定|设置)$/i;
+  function visibleMuseSettingsDialog() {
+    const dialogs=openMusePanels().filter(el=>el.matches('dialog[open],[role="dialog"],[aria-modal="true"]') &&
+      museVisible(el) && museActive(el) && !el.closest('[data-state="closed"]'));
+    if (dialogs.length!==1) return null;
+    const dialog=dialogs[0];
+    if (!dialog.matches('dialog[open],[role="dialog"][data-state="open"],[aria-modal="true"][data-state="open"],[role="dialog"][aria-modal="true"]')) return null;
+    const label=dialog.getAttribute('aria-label') || (dialog.getAttribute('aria-labelledby')||'').split(/\s+/)
+      .map(id=>document.getElementById(id)?.textContent||'').join(' ').trim();
+    return museSettingsTitle.test((label||'').trim()) ? dialog : null;
+  }
+  function ownedDialogCloseButton(dialog) {
+    const label=/^(?:close(?: settings)?|settings close|닫기|설정 닫기|閉じる|設定を閉じる|关闭|關閉|关闭设置|關閉設定|schließen|fermer|cerrar|fechar|închide|chiudi)$/i;
+    const knownSlot=/^(?:dialog-close|settings-close-button|settings-dialog-close)$/i;
+    const matches=[...dialog.querySelectorAll('button,[role="button"]')].filter(el=>
+      safeMuseControl(el,true) && museVisible(el) && !el.closest('[data-state="closed"]') &&
+      el.closest('[role="dialog"],dialog,[aria-modal="true"]')===dialog &&
+      el.getAttribute('type')!=='submit' &&
+      ([el.getAttribute('aria-label'),el.getAttribute('title'),el.innerText,el.textContent].some(value=>label.test((value||'').trim())) ||
+        knownSlot.test(el.getAttribute('data-slot')||el.getAttribute('data-testid')||'')));
+    return matches.length===1 ? matches[0] : null;
+  }
+  globalThis.checkCurrentMuseUsage = async function(stillCurrent, background=false, foregroundRead=false, inlineRestore=false) {
     let interrupted = false;
     const interrupt = event => { if (event.isTrusted) interrupted = true; };
     const events = ['pointerdown','keydown','wheel','visibilitychange','input'];
@@ -403,6 +427,59 @@
     const settings = /^(?:settings|설정|設定|设置)(?:\s*(?:Ctrl|⌘)\s*\+?\s*,)?$/i;
     const navigation = ':is(nav,aside,header,[role="navigation"],[role="banner"]) button';
     let phase = 'idle', trigger, fallbackAt = 0;
+    const strictMode=background||inlineRestore, strictVisible=foregroundRead||inlineRestore;
+    const initialPanels=inlineRestore?openMusePanels():[];
+    let ownedDialog=null, ownedMenu=null, cleanupAttempted=false;
+    const mayRestore=async()=>inlineRestore && !interrupted && !document.hidden && document.hasFocus() &&
+      await stillCurrent() && !interrupted && !document.hidden && document.hasFocus();
+    function captureOwnedDialog() {
+      if(!inlineRestore || initialPanels.length || phase!=='settings' || interrupted || ownedDialog)return;
+      const candidate=visibleMuseSettingsDialog();
+      if(candidate && openMusePanels().every(panel=>panel===candidate||panel===ownedMenu)) ownedDialog=candidate;
+    }
+    async function closeOwnedDialog() {
+      cleanupAttempted=true;
+      if(!await mayRestore())return 'interrupted';
+      if(!ownedDialog || visibleMuseSettingsDialog()!==ownedDialog ||
+          openMusePanels().some(panel=>panel!==ownedDialog&&panel!==ownedMenu))return 'failed';
+      const button=ownedDialogCloseButton(ownedDialog);
+      if(!button || !await mayRestore() || visibleMuseSettingsDialog()!==ownedDialog || ownedDialogCloseButton(ownedDialog)!==button) return 'failed';
+      button.click();
+      const deadline=Date.now()+1800;
+      while(Date.now()<deadline){
+        if(!await mayRestore())return 'interrupted';
+        if(!openMusePanels().includes(ownedDialog) && !visibleMuseSettingsDialog() &&
+            (!ownedMenu||!openMusePanels().includes(ownedMenu)))return 'closed';
+        await new Promise(resolve=>setTimeout(resolve,100));
+      }
+      return 'failed';
+    }
+    async function closeOwnedMenu() {
+      cleanupAttempted=true;
+      if(!await mayRestore() || !ownedMenu || !trigger || !museVisible(trigger) ||
+          openMusePanels().length!==1||openMusePanels()[0]!==ownedMenu ||
+          !ownsMuseMenu(trigger,ownedMenu,true,true))return 'failed';
+      const box=trigger.getBoundingClientRect();
+      trigger.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,cancelable:true,composed:true,
+        pointerType:'mouse',isPrimary:true,button:0,buttons:1,ctrlKey:false,
+        clientX:box.left+box.width/2,clientY:box.top+box.height/2}));
+      const deadline=Date.now()+1200;
+      while(Date.now()<deadline){
+        if(!await mayRestore())return 'interrupted';
+        if(!openMusePanels().includes(ownedMenu))return 'closed';
+        await new Promise(resolve=>setTimeout(resolve,100));
+      }
+      return 'failed';
+    }
+    async function finishRead(data) {
+      if(!inlineRestore)return data;
+      if(!await mayRestore())return {reason:'museDeferred',restoreState:'interrupted'};
+      if(initialPanels.length || phase==='idle'||phase==='observe')return {...data,restoreState:'preexisting'};
+      captureOwnedDialog();
+      const restoreState=ownedDialog?await closeOwnedDialog():'failed';
+      if(restoreState==='interrupted')return {reason:'museDeferred',restoreState};
+      return {...data,restoreState};
+    }
     try {
       while (Date.now()-start < (background ? 18000 : 7000)) {
         const current = background ? await stillCurrent() : stillCurrent();
@@ -414,9 +491,10 @@
           return {reason:'museLogin'};
         }
         if (background && location.href !== 'https://muse.ai/') return {reason:'museDeferred'};
-        const data = readMuse(background,foregroundRead);
-        if (data) return data;
-        const panels = background ? backgroundPanels().filter(el=>!foregroundRead||museVisible(el)) : openMusePanels();
+        captureOwnedDialog();
+        const data = readMuse(strictMode,strictVisible);
+        if (data) return await finishRead(data);
+        const panels = strictMode ? backgroundPanels().filter(el=>!strictVisible||museVisible(el)) : openMusePanels();
         // Existing settings may still be rendering. Only observe them, even if
         // they disappear. Never synthesize Escape or dismiss any panel.
         if (phase === 'idle' && (panels.length || /^\/settings(?:\/|$)/.test(location.pathname) ||
@@ -429,17 +507,17 @@
           if (editing && !editor.matches('textarea:placeholder-shown,[contenteditable="true"]:empty')) {
             return {reason:'museDeferred'};
           }
-          const triggers = museSettingsTriggers(background);
-          if (triggers.length === 1 && readyMuseTrigger(triggers[0],background) && (!foregroundRead||museVisible(triggers[0]))) {
+          const triggers = museSettingsTriggers(strictMode);
+          if (triggers.length === 1 && readyMuseTrigger(triggers[0],strictMode) && (!strictVisible||museVisible(triggers[0]))) {
             trigger = triggers[0];
             phase = 'radix';
             fallbackAt = Date.now()+600;
-            const box = background ? {left:0,top:0,width:0,height:0} : trigger.getBoundingClientRect();
+            const box = background&&!inlineRestore ? {left:0,top:0,width:0,height:0} : trigger.getBoundingClientRect();
             trigger.dispatchEvent(new PointerEvent('pointerdown',{
               bubbles:true,cancelable:true,composed:true,pointerType:'mouse',isPrimary:true,
               button:0,buttons:1,ctrlKey:false,clientX:box.left+box.width/2,clientY:box.top+box.height/2
             }));
-          } else if (!background && !triggers.length) {
+          } else if (!strictMode && !triggers.length) {
             const direct = museControl(document,navigation+':not([aria-haspopup])',settings);
             const menu = museControl(document,navigation+',button[aria-haspopup="menu"],button[data-testid="user-menu-button"],button[data-testid="accounts-profile-button"]',
               /^(?:user menu|account menu|profile menu|account|profile|사용자 메뉴|계정 메뉴|프로필 메뉴|프로필|계정|プロフィール|アカウント|个人资料|账户)$/i, /^(user-menu-button|accounts-profile-button)$/);
@@ -457,18 +535,19 @@
           // relationship and never toggle again once opening has started.
           if (panels.length || trigger.getAttribute('aria-expanded') === 'true' ||
               trigger.getAttribute('data-state') === 'open') fallbackAt = 0;
-          if (panels.length === 1 && ownsMuseMenu(trigger,panels[0],background,foregroundRead)) {
-            const items = background ? [...panels[0].querySelectorAll('[role="menuitem"]')].filter(el =>
-              safeMuseControl(el,true) && (!foregroundRead||museVisible(el)) && !el.closest('[data-state="closed"]') &&
+          if (panels.length === 1 && ownsMuseMenu(trigger,panels[0],strictMode,strictVisible)) {
+            if(inlineRestore&&!initialPanels.length&&!ownedMenu)ownedMenu=panels[0];
+            const items = strictMode ? [...panels[0].querySelectorAll('[role="menuitem"]')].filter(el =>
+              safeMuseControl(el,true) && (!strictVisible||museVisible(el)) && !el.closest('[data-state="closed"]') &&
               el.closest('[role="menu"]') === panels[0] &&
               settings.test((el.getAttribute('aria-label') || el.innerText || el.textContent || '').trim())) : [];
-            const item = background ? (items.length === 1 ? items[0] : null)
+            const item = strictMode ? (items.length === 1 ? items[0] : null)
               : museControl(panels[0],'[role="menuitem"]',settings);
             if (item) { phase = 'settings'; item.click(); }
           } else if (fallbackAt && Date.now() >= fallbackAt) {
             fallbackAt = 0;
-            const current = museSettingsTriggers(background);
-            if (current.length === 1 && current[0] === trigger && readyMuseTrigger(trigger,background) && (!foregroundRead||museVisible(trigger))) trigger.click();
+            const current = museSettingsTriggers(strictMode);
+            if (current.length === 1 && current[0] === trigger && readyMuseTrigger(trigger,strictMode) && (!strictVisible||museVisible(trigger))) trigger.click();
           }
         } else if (phase === 'menu' && panels.length === 1 && panels[0].matches('[role="menu"],[popover]')) {
           const item = museControl(panels[0],'button,[role="menuitem"]',settings);
@@ -479,6 +558,11 @@
       return {reason:phase === 'observe' ? 'museDeferred' : (phase === 'menu' || phase === 'radix') ? 'museSettingsMissing'
         : phase === 'settings' || (background ? backgroundPanels() : openMusePanels()).length ? 'museUsageMissing' : 'museShortcutFailed'};
     } finally {
+      if(inlineRestore&&!cleanupAttempted&&!interrupted&&!initialPanels.length){
+        captureOwnedDialog();
+        if(ownedDialog) await closeOwnedDialog().catch(()=>{});
+        else if(ownedMenu) await closeOwnedMenu().catch(()=>{});
+      }
       for (const type of events) document.removeEventListener(type,interrupt,true);
     }
   };
