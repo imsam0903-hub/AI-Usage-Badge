@@ -2,6 +2,101 @@
 (() => {
   const periods = [/5[\s-]*(?:시간|hours?|hr?s?\b)|five[- ]hours?/i, /주간|일주일|1\s*주|주\s*단위|weekly|week\b/i];
   const localTime=new Intl.DateTimeFormat(undefined,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
+  const monthNames = {jan:0,feb:1,mar:2,apr:3,may:4,jun:5,jul:6,aug:7,sep:8,oct:9,nov:10,dec:11};
+  const weekdayNames = {sun:0,mon:1,tue:2,wed:3,thu:4,fri:5,sat:6,'일':0,'월':1,'화':2,'수':3,'목':4,'금':5,'토':6};
+  function parseClockTime(text) {
+    const ko = text.match(/(오전|오후)\s*(\d{1,2})\s*(?::|시)\s*(\d{1,2})?/);
+    if (ko) {
+      let h = Number(ko[2]), m = Number(ko[3] || 0);
+      if (h >= 0 && h <= 23 && m >= 0 && m <= 59) {
+        if (ko[1] === '오후' && h < 12) h += 12;
+        if (ko[1] === '오전' && h === 12) h = 0;
+        return {h, m};
+      }
+    }
+    const en12 = text.match(/\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b/i);
+    if (en12) {
+      let h = Number(en12[1]), m = Number(en12[2] || 0);
+      if (h >= 1 && h <= 12 && m >= 0 && m <= 59) {
+        const pm = en12[3].toLowerCase() === 'pm';
+        if (pm && h < 12) h += 12;
+        if (!pm && h === 12) h = 0;
+        return {h, m};
+      }
+    }
+    const h24 = text.match(/\b([01]?\d|2[0-3]):([0-5]\d)\b/);
+    if (h24) return {h: Number(h24[1]), m: Number(h24[2])};
+    return null;
+  }
+  function parseResetTimestamp(raw, now = Date.now()) {
+    if (typeof raw !== 'string') return null;
+    const text = raw.trim();
+    if (!text) return null;
+    const maxHorizon = 8 * 86400000;
+    const valid = ts => Number.isFinite(ts) && ts > now && ts < now + maxHorizon ? ts : null;
+
+    // 1. Relative durations (Korean & English)
+    const koRel = text.match(/((?:\d+\s*(?:일|시간|분|초)\s*)+)(?:후|뒤|남음)/);
+    if (koRel) {
+      const units = {'일':86400,'시간':3600,'분':60,'초':1};
+      const sec = [...koRel[1].matchAll(/(\d+)\s*(일|시간|분|초)/g)].reduce((s,m)=>s+Number(m[1])*units[m[2]],0);
+      if (sec > 0) return valid(now + sec * 1000);
+    }
+    const enRel = text.match(/(?:\bin\s+)((?:\d+\s*(?:days?|hours?|hrs?|minutes?|mins?|seconds?|secs?|[dhms]\b)\s*[, ]*)+)/i);
+    if (enRel) {
+      const units = {d:86400,h:3600,m:60,s:1};
+      const sec = [...enRel[1].matchAll(/(\d+)\s*([dhms])[a-z]*/gi)].reduce((s,m)=>s+Number(m[1])*units[m[2].toLowerCase()],0);
+      if (sec > 0) return valid(now + sec * 1000);
+    }
+
+    const clock = parseClockTime(text);
+    const base = new Date(now);
+
+    // 2. Explicit month + day (Korean or English)
+    const koDate = text.match(/(?:(\d{4})년\s*)?(\d{1,2})월\s*(\d{1,2})일/);
+    const enDate = text.match(/\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?(?:,?\s*(\d{4}))?\b/i);
+    if (koDate || enDate) {
+      const year = Number((koDate ? koDate[1] : enDate[3]) || base.getFullYear());
+      const month = koDate ? Number(koDate[2]) - 1 : monthNames[enDate[1].toLowerCase().slice(0,3)];
+      const day = Number(koDate ? koDate[3] : enDate[2]);
+      if (month >= 0 && month <= 11 && day >= 1 && day <= 31) {
+        const d = new Date(year, month, day, clock ? clock.h : 0, clock ? clock.m : 0, 0, 0);
+        if (!(koDate ? koDate[1] : enDate[3]) && d.getTime() < now - 12 * 3600000) d.setFullYear(year + 1);
+        return valid(d.getTime());
+      }
+    }
+
+    // 3. Today / Tomorrow
+    if (/내일|tomorrow/i.test(text)) {
+      const d = new Date(base.getFullYear(), base.getMonth(), base.getDate() + 1, clock ? clock.h : 0, clock ? clock.m : 0, 0, 0);
+      return valid(d.getTime());
+    }
+    if (/오늘|today/i.test(text) && clock) {
+      const d = new Date(base.getFullYear(), base.getMonth(), base.getDate(), clock.h, clock.m, 0, 0);
+      return valid(d.getTime());
+    }
+
+    // 4. Weekday (e.g. Claude "Thu 10:00 AM", "목요일 오전 10:00")
+    const enDay = text.match(/\b(sun|mon|tue|wed|thu|fri|sat)[a-z]*\b/i);
+    const koDay = text.match(/(일|월|화|수|목|금|토)(?:요일)?(?=\s|$|에|까지|,)/);
+    if (enDay || koDay) {
+      const target = enDay ? weekdayNames[enDay[1].toLowerCase().slice(0,3)] : weekdayNames[koDay[1]];
+      if (Number.isInteger(target)) {
+        let diff = (target - base.getDay() + 7) % 7;
+        const d = new Date(base.getFullYear(), base.getMonth(), base.getDate() + diff, clock ? clock.h : 0, clock ? clock.m : 0, 0, 0);
+        if (d.getTime() <= now) d.setDate(d.getDate() + 7);
+        return valid(d.getTime());
+      }
+    }
+
+    // 5. Time only (e.g. Gemini "오후 11:20", "11:20 PM")
+    if (clock) {
+      const d = new Date(base.getFullYear(), base.getMonth(), base.getDate(), clock.h, clock.m, 0, 0);
+      if (d.getTime() <= now - 60000) d.setDate(d.getDate() + 1);
+      return valid(d.getTime());
+    }
+    return null;
+  }
   function resetLabel(ms){
     const date=new Date(ms);
     return Number.isFinite(date.getTime()) && ms>0 ? localTime.format(date) : null;
@@ -45,6 +140,10 @@
           resetAt[index]=Date.parse(stamp);
           resets[index]=resetLabel(resetAt[index]);
         }
+        if(!resetAt[index]) {
+          const parsed=parseResetTimestamp(s);
+          if(parsed){resetAt[index]=parsed;resets[index]=resetLabel(parsed);}
+        }
       }
     }
     return {values:found.map(values => values.size === 1 ? [...values][0] : null),resets,resetAt};
@@ -85,6 +184,7 @@
       if (ko || en) resets[i] = (ko || en)[1].trim().replace(/\s+/g,' ');
       const stamp = el.querySelector('time[datetime]')?.getAttribute('datetime');
       if (stamp && /(?:Z|[+-]\d\d:\d\d)$/i.test(stamp)) resetAt[i] = Date.parse(stamp);
+      else if (resets[i]) resetAt[i] = parseResetTimestamp(resets[i]);
     }
     return {values,resets,resetAt,note:values.some(Number.isFinite) ? 'Gemini 사용량 화면에서 확인했습니다.' : '현재 사용량과 주간 한도 카드를 읽지 못했습니다.'};
   }
@@ -116,6 +216,7 @@
             .reduce((sum,match)=> sum + Number(match[1]) * (units[match[2]] || units[match[2].toLowerCase()[0]] || 0),0);
           if (seconds > 0) resetAt[index] = Date.now()+seconds*1000;
         }
+        if (!resetAt[index] && reset) resetAt[index] = parseResetTimestamp(reset);
         break;
       }
     }
@@ -123,12 +224,66 @@
       ? 'Claude 사용량 화면에서 확인했습니다.'
       : 'Claude 계정의 사용량 화면에서 수치를 확인할 수 없습니다.'};
   }
-  function readMuse() {
-    const root = [...document.querySelectorAll('dialog[open],[role="dialog"],[aria-modal="true"]')].find(el=>el.getClientRects().length && /(?:일반|general|usage|사용량)/i.test(el.innerText)) || (/^\/settings(?:\/|$)/.test(location.pathname) ? document.querySelector('main,[role="main"]') : null);
-    if (!root) return null;
+  // Only the nonce-authorized temporary document can use structural checks.
+  // Radix may have a complete DOM before Chrome lays out an inactive tab.
+  function museActive(el) {
+    // Explicit inline hiding is different from a tab with no computed layout.
+    for (let parent=el; parent; parent=parent.parentElement) {
+      if (parent.style?.display === 'none' || parent.style?.visibility === 'hidden') return false;
+    }
+    return !el.closest('[hidden],[inert],[aria-hidden="true"],[aria-disabled="true"],[data-disabled],'+
+      '[data-state="inactive"],dialog:not([open]),[role="log"],article,[data-message-id],'+
+      '[data-message-author-role],[contenteditable="true"],[role="textbox"],[disabled]');
+  }
+  function backgroundPanels() {
+    return [...document.querySelectorAll('dialog[open],[role="dialog"],[aria-modal="true"],[role="menu"],[popover]')]
+      .filter(el => museActive(el) && !el.closest('[data-state="closed"]'));
+  }
+  function backgroundSettings() {
+    const panels = backgroundPanels();
+    if (panels.length !== 1) return null;
+    const root = panels[0];
+    if (!root.matches('dialog[open],[role="dialog"][data-state="open"],[aria-modal="true"][data-state="open"],[role="dialog"][aria-modal="true"]')) return null;
+    const title = root.getAttribute('aria-label') || (root.getAttribute('aria-labelledby') &&
+      document.getElementById(root.getAttribute('aria-labelledby'))?.textContent);
+    if (title && !/^(?:settings|설정|設定|设置)$/i.test(title.trim())) return null;
+    const labels = [...root.querySelectorAll('h1,h2,h3,h4,[role="heading"],[role="tab"],button,div,p,span,label')]
+      .filter(el => !el.childElementCount && museActive(el) && !el.closest('[data-state="closed"]'));
+    if (!labels.some(el => /^(일반|general)$/i.test(el.textContent.trim())) ||
+        labels.filter(el => /^(사용량|usage)$/i.test(el.textContent.trim())).length !== 1) return null;
+    return root;
+  }
+  function museCardText(card) {
+    // Bound both traversal and text. Skip inactive copies and form values.
+    let budget = 100, text = '';
+    function visit(node) {
+      if (--budget < 0 || text.length > 600) return;
+      if (node.nodeType === 3) {
+        text += node.data.slice(0,601);
+      } else if (node.nodeType === 1 && museActive(node) &&
+          !node.matches('form,input,textarea,select,script,style,template,[data-state="closed"]')) {
+        for (const child of node.childNodes) {
+          visit(child);
+          if (budget < 0 || text.length > 600) break;
+        }
+        if (node.matches('div,p,li,br,section')) text += '\n';
+      }
+    }
+    visit(card);
+    return budget < 0 || text.length > 600 ? null : text;
+  }
+  function readMuse(background=false, requireLayout=false) {
+    const root = background ? backgroundSettings() : [...document.querySelectorAll('dialog[open],[role="dialog"],[aria-modal="true"]')].find(el=>el.getClientRects().length && /(?:일반|general|usage|사용량)/i.test(el.innerText)) || (/^\/settings(?:\/|$)/.test(location.pathname) ? document.querySelector('main,[role="main"]') : null);
+    if (!root || (requireLayout && !museVisible(root))) return null;
+    if (background && requireLayout) {
+      // The approved foreground flow reads only the uniquely-identified, open,
+      // actually rendered Settings dialog with the General and Usage labels.
+      const title=root.getAttribute('aria-label') || (root.getAttribute('aria-labelledby') &&
+        document.getElementById(root.getAttribute('aria-labelledby'))?.textContent) || '';
+      if (!/^(?:settings|설정|設定|设置)$/i.test(title.trim()) || !museActive(root)) return null;
+    }
     const readings = new Map();
-    function readCard(card) {
-      const content = card.innerText || '';
+    function readCard(card, content = card.innerText || '') {
       const reset = content.split('\n').find(line =>
         /주간.{0,14}(?:한도|사용량).{0,16}(?:재설정|초기화)|weekly.{0,20}(?:limit|allowance).{0,24}reset|resets?.{0,30}weekly/i.test(line));
       const matches = [...content.matchAll(/(?:^|[^\d.,-])(\d+(?:[.,]\d+)?)\s*%\s*(사용함|사용됨|사용|used\b|남음|잔여|remaining|left)/gi)];
@@ -137,12 +292,34 @@
       const amount = /남음|잔여|remaining|left/i.test(matches[0][2]) ? +(100-percent).toFixed(2) : percent;
       if (amount < 0 || amount > 100) return false;
       const date = reset?.match(/\d{1,2}월\s*\d{1,2}일/);
-      readings.set(amount,date?.[0] || reset?.trim().slice(0,100) || null);
+      const time = card.querySelector?.('time[datetime]');
+      const stamp = time && (!background || museActive(time)) && (!requireLayout || museVisible(time)) ? time.getAttribute('datetime') : null;
+      const parsedAt = stamp && /(?:Z|[+-]\d\d:\d\d)$/i.test(stamp) ? Date.parse(stamp) : parseResetTimestamp(reset || '');
+      readings.set(amount, {label: date?.[0] || (background ? null : reset?.trim().slice(0,100)) || null, at: parsedAt || null});
       return true;
     }
     for (const heading of root.querySelectorAll('h1,h2,h3,h4,[role="heading"],div,p,span,label')) {
       if (heading.childElementCount || !/^(사용량|usage)$/i.test(heading.textContent.trim()) ||
-          !heading.getClientRects().length || getComputedStyle(heading).visibility === 'hidden') continue;
+          (background ? !museActive(heading) || heading.closest('[data-state="closed"]') || (requireLayout && !museVisible(heading)) :
+            !heading.getClientRects().length || getComputedStyle(heading).visibility === 'hidden')) continue;
+      if (background) {
+        let card = heading.parentElement;
+        for (let depth=0; depth<5 && card && card!==root; depth++,card=card.parentElement) {
+          if (card.matches('form,[role="tabpanel"]')) break;
+          // Live foreground proof: the Settings Usage heading's immediate visible
+          // card contains the weekly percentage in rendered innerText. Structural
+          // text traversal can be empty despite this rendered, exact scoped card.
+          // Never climb outside the verified Settings dialog or read an inactive card.
+          if (requireLayout && (!museActive(card) || !museVisible(card) || card.closest('[data-state="closed"]'))) break;
+          const text = requireLayout ? card.innerText : museCardText(card);
+          if (typeof text !== 'string' || text.length > 600) break;
+          if (/(?:주간|일주일|weekly|this week)/i.test(text) && text.includes('%')) {
+            readCard(card,text);
+            break;
+          }
+        }
+        continue;
+      }
       const dialog = heading.closest('[role="dialog"],dialog');
       for (let card=heading.parentElement; card; card=card.parentElement) {
         if (!dialog && (card.innerText || '').length > 600) break;
@@ -150,48 +327,162 @@
       }
     }
     if (readings.size !== 1) return null;
-    const [amount,reset] = readings.entries().next().value;
-    return {values:[null,amount],resets:[null,reset],resetAt:[null,null],time:Date.now()};
+    const [amount,resetInfo] = readings.entries().next().value;
+    return {values:[null,amount],resets:[null,resetInfo.label],resetAt:[null,resetInfo.at],time:Date.now()};
   }
-  const museDialogSelector = 'dialog[open],[role="dialog"],[aria-modal="true"],[role="menu"],[popover]:popover-open';
+  function museVisible(el) {
+    return el.getClientRects().length && getComputedStyle(el).visibility === 'visible' &&
+      !el.closest('[hidden],[inert],[aria-hidden="true"]');
+  }
   function openMusePanels() {
-    return [...document.querySelectorAll(museDialogSelector)].filter(el => el.getClientRects().length);
+    // :popover-open is unsupported on older Chrome versions.
+    return [...document.querySelectorAll('dialog[open],[role="dialog"],[aria-modal="true"],[role="menu"],[popover]')].filter(museVisible);
   }
-  globalThis.checkCurrentMuseUsage = async function(stillCurrent) {
-    const existing = readMuse();
-    if (existing) return existing;
-    // An existing modal belongs to the user. Leave it open, including while its data loads.
-    if (openMusePanels().length || document.hidden || !document.hasFocus()) return {reason:'museDeferred'};
+  function museLabel(el) {
+    const ids = el.getAttribute('aria-labelledby');
+    const labelled = ids?.split(/\s+/).map(id => document.getElementById(id)?.textContent).join(' ').trim();
+    return (el.getAttribute('aria-label') || labelled || el.innerText || el.getAttribute('title') || '').trim();
+  }
+  function safeMuseControl(el, background=false) {
+    return (background ? museActive(el) : museVisible(el)) && !el.disabled && !el.form &&
+      !el.closest('form,[contenteditable]:not([contenteditable="false"]),[role="textbox"],[role="log"],article,' +
+        '[data-message-id],[data-message-author-role],[aria-disabled="true"],[data-disabled],a[href]');
+  }
+  function museSettingsTriggers(background) {
+    if (background) return [...document.querySelectorAll('button[aria-haspopup="menu"]')].filter(el =>
+      /^(?:settings|설정|設定|设置)$/i.test((el.getAttribute('aria-label') || '').trim()));
+    return [...document.querySelectorAll('button[aria-haspopup="menu"]')].filter(el =>
+      museVisible(el) && /^(?:settings|설정|設定|设置)$/i.test(museLabel(el)));
+  }
+  function readyMuseTrigger(el, background) {
+    if (background) return safeMuseControl(el,true) && !el.matches('[role]:not([role="button"])') &&
+      el.getAttribute('data-state') === 'closed' &&
+      el.getAttribute('aria-expanded') === 'false' &&
+      !el.parentElement?.closest('[data-state="closed"],[role="menu"],[role="dialog"]');
+    if (!safeMuseControl(el) || el.getAttribute('aria-expanded') === 'true' ||
+        el.getAttribute('data-state') === 'open' ||
+        !(el.getAttribute('data-state') === 'closed' || el.getAttribute('aria-expanded') === 'false')) return false;
+    const box = el.getBoundingClientRect();
+    const x = box.left + box.width/2, y = box.top + box.height/2;
+    return box.width > 0 && box.height > 0 && x >= 0 && x < innerWidth/2 && y > innerHeight/2 && y < innerHeight;
+  }
+  function ownsMuseMenu(trigger, menu, background, foregroundRead=false) {
+    if (!menu.matches('[role="menu"]')) return false;
+    const controls = trigger.getAttribute('aria-controls');
+    const labels = menu.getAttribute('aria-labelledby')?.split(/\s+/);
+    // Production UI: a visibly expanded Radix trigger may retain data-state="closed"
+    // while the reciprocal ARIA-linked menu is already open. Only the explicit
+    // foreground one-click flow may use this stricter reciprocal proof.
+    if (foregroundRead) return trigger.getAttribute('aria-expanded') === 'true' &&
+      ['open','closed'].includes(trigger.getAttribute('data-state')) &&
+      typeof controls === 'string' && controls.length > 0 && controls === menu.id &&
+      !!trigger.id && !!labels?.includes(trigger.id) && menu.getAttribute('data-state') === 'open' &&
+      museActive(trigger) && museVisible(trigger) && safeMuseControl(trigger,true) &&
+      !trigger.parentElement?.closest('[data-state="closed"],[role="menu"],[role="dialog"]') &&
+      museActive(menu) && museVisible(menu) && !menu.closest('[data-state="closed"]');
+    if (background && (!(controls || labels) || trigger.getAttribute('aria-expanded') !== 'true' ||
+        trigger.getAttribute('data-state') !== 'open' ||
+        ![null,'open'].includes(menu.getAttribute('data-state')))) return false;
+    if (controls || labels) return (!controls || controls === menu.id) && (!labels || labels.includes(trigger.id));
+    return (trigger.getAttribute('aria-expanded') === 'true' || trigger.getAttribute('data-state') === 'open') &&
+      museLabel(menu) === museLabel(trigger);
+  }
+  function museControl(root, selector, label, trustedId) {
+    const matches = [...root.querySelectorAll(selector)].filter(el =>
+      safeMuseControl(el) &&
+      ((trustedId && trustedId.test(el.getAttribute('data-testid') || '')) ||
+        label.test(museLabel(el))));
+    return matches.length === 1 ? matches[0] : null;
+  }
+  globalThis.checkCurrentMuseUsage = async function(stillCurrent, background=false, foregroundRead=false) {
     let interrupted = false;
     const interrupt = event => { if (event.isTrusted) interrupted = true; };
-    const events = ['pointerdown','keydown','wheel','visibilitychange'];
+    const events = ['pointerdown','keydown','wheel','visibilitychange','input'];
     for (const type of events) document.addEventListener(type,interrupt,true);
-    let owned = null;
-    const keyEvent = (key,code,ctrlKey) => new KeyboardEvent('keydown',{
-      key,code,ctrlKey,bubbles:true,cancelable:true,composed:true
-    });
+    const start = Date.now();
+    const settings = /^(?:settings|설정|設定|设置)(?:\s*(?:Ctrl|⌘)\s*\+?\s*,)?$/i;
+    const navigation = ':is(nav,aside,header,[role="navigation"],[role="banner"]) button';
+    let phase = 'idle', trigger, fallbackAt = 0;
     try {
-      (document.activeElement || document.body).dispatchEvent(keyEvent(',','Comma',true));
-      const start = Date.now();
-      while (Date.now()-start < 6000 && stillCurrent() && !document.hidden && document.hasFocus() && !interrupted) {
-        const panels = openMusePanels();
-        const settings = panels.find(el => /(?:보안 저장소|데이터 관리|secure storage|data controls)/i.test(el.innerText) &&
-          /(?:일반|general)/i.test(el.innerText));
-        if (settings) owned = settings;
-        const data = readMuse();
+      while (Date.now()-start < (background ? 18000 : 7000)) {
+        const current = background ? await stillCurrent() : stillCurrent();
+        if (interrupted || !current || (foregroundRead ? (document.hidden || !document.hasFocus()) :
+            background ? !document.hidden : document.hidden || !document.hasFocus())) return {reason:'museDeferred'};
+        if (/^\/(?:auth|login|logout|sign-in|signin|signup)(?:\/|$)/i.test(location.pathname) ||
+            [...document.querySelectorAll('[data-testid="login-button"],a[href="/login"],a[href="/signin"]')].some(background ? museActive : museVisible) ||
+            museControl(document,'header button,nav button,main button',/^(?:log in|sign in|로그인|ログイン|登录)$/i)) {
+          return {reason:'museLogin'};
+        }
+        if (background && location.href !== 'https://muse.ai/') return {reason:'museDeferred'};
+        const data = readMuse(background,foregroundRead);
         if (data) return data;
+        const panels = background ? backgroundPanels().filter(el=>!foregroundRead||museVisible(el)) : openMusePanels();
+        // Existing settings may still be rendering. Only observe them, even if
+        // they disappear. Never synthesize Escape or dismiss any panel.
+        if (phase === 'idle' && (panels.length || /^\/settings(?:\/|$)/.test(location.pathname) ||
+            document.querySelector('button[aria-expanded="true"][aria-haspopup="menu"]'))) phase = 'observe';
+        if (phase === 'idle') {
+          const editor = document.activeElement;
+          // Empty auto-focused composers are common on a newly opened tab.
+          // Never inspect a draft or dispatch a shortcut to an editor.
+          const editing = editor?.matches('input,textarea,[contenteditable="true"]');
+          if (editing && !editor.matches('textarea:placeholder-shown,[contenteditable="true"]:empty')) {
+            return {reason:'museDeferred'};
+          }
+          const triggers = museSettingsTriggers(background);
+          if (triggers.length === 1 && readyMuseTrigger(triggers[0],background) && (!foregroundRead||museVisible(triggers[0]))) {
+            trigger = triggers[0];
+            phase = 'radix';
+            fallbackAt = Date.now()+600;
+            const box = background ? {left:0,top:0,width:0,height:0} : trigger.getBoundingClientRect();
+            trigger.dispatchEvent(new PointerEvent('pointerdown',{
+              bubbles:true,cancelable:true,composed:true,pointerType:'mouse',isPrimary:true,
+              button:0,buttons:1,ctrlKey:false,clientX:box.left+box.width/2,clientY:box.top+box.height/2
+            }));
+          } else if (!background && !triggers.length) {
+            const direct = museControl(document,navigation+':not([aria-haspopup])',settings);
+            const menu = museControl(document,navigation+',button[aria-haspopup="menu"],button[data-testid="user-menu-button"],button[data-testid="accounts-profile-button"]',
+              /^(?:user menu|account menu|profile menu|account|profile|사용자 메뉴|계정 메뉴|프로필 메뉴|프로필|계정|プロフィール|アカウント|个人资料|账户)$/i, /^(user-menu-button|accounts-profile-button)$/);
+            if (direct) { phase = 'settings'; direct.click(); }
+            else if (menu) { phase = 'menu'; menu.click(); }
+            else if (!background && !editing && Date.now()-start >= 3000) {
+              phase = 'shortcut';
+              document.body.dispatchEvent(new KeyboardEvent('keydown',{
+                key:',',code:'Comma',ctrlKey:true,bubbles:true,cancelable:true,composed:true
+              }));
+            }
+          }
+        } else if (phase === 'radix') {
+          // Radix portals the menu outside the trigger. Match the live ARIA
+          // relationship and never toggle again once opening has started.
+          if (panels.length || trigger.getAttribute('aria-expanded') === 'true' ||
+              trigger.getAttribute('data-state') === 'open') fallbackAt = 0;
+          if (panels.length === 1 && ownsMuseMenu(trigger,panels[0],background,foregroundRead)) {
+            const items = background ? [...panels[0].querySelectorAll('[role="menuitem"]')].filter(el =>
+              safeMuseControl(el,true) && (!foregroundRead||museVisible(el)) && !el.closest('[data-state="closed"]') &&
+              el.closest('[role="menu"]') === panels[0] &&
+              settings.test((el.getAttribute('aria-label') || el.innerText || el.textContent || '').trim())) : [];
+            const item = background ? (items.length === 1 ? items[0] : null)
+              : museControl(panels[0],'[role="menuitem"]',settings);
+            if (item) { phase = 'settings'; item.click(); }
+          } else if (fallbackAt && Date.now() >= fallbackAt) {
+            fallbackAt = 0;
+            const current = museSettingsTriggers(background);
+            if (current.length === 1 && current[0] === trigger && readyMuseTrigger(trigger,background) && (!foregroundRead||museVisible(trigger))) trigger.click();
+          }
+        } else if (phase === 'menu' && panels.length === 1 && panels[0].matches('[role="menu"],[popover]')) {
+          const item = museControl(panels[0],'button,[role="menuitem"]',settings);
+          if (item) { phase = 'settings'; item.click(); }
+        }
         await new Promise(resolve => setTimeout(resolve,200));
       }
-      return {reason:interrupted ? 'museDeferred' : owned ? 'museUsageMissing' : 'museShortcutFailed'};
+      return {reason:phase === 'observe' ? 'museDeferred' : (phase === 'menu' || phase === 'radix') ? 'museSettingsMissing'
+        : phase === 'settings' || (background ? backgroundPanels() : openMusePanels()).length ? 'museUsageMissing' : 'museShortcutFailed'};
     } finally {
       for (const type of events) document.removeEventListener(type,interrupt,true);
-      if (owned && stillCurrent() && !interrupted && !document.hidden && document.hasFocus() &&
-          openMusePanels().at(-1) === owned) {
-        const focus = document.activeElement;
-        (owned.contains(focus) ? focus : owned).dispatchEvent(keyEvent('Escape','Escape',false));
-      }
     }
   };
+  globalThis.__parseResetTimestamp = parseResetTimestamp;
   globalThis.readVisiblePlanUsage = () => {
     if(location.origin==='https://muse.ai') return readMuse();
     const gemini = location.origin==='https://gemini.google.com';
@@ -208,7 +499,7 @@
     if(message.type!=='read-usage') return;
     const google = location.hostname === 'gemini.google.com';
     if (!google && !/(?:^|[\/#])(?:settings[\/#]+(?:usage|billing)|usage)(?:[/?#]|$)/i.test(location.pathname+location.hash)) {
-      reply({note:'사용량 페이지가 다른 화면으로 연결되었습니다.'}); return;
+      reply({reason:'wrongPage'}); return;
     }
     if (location.origin==='https://claude.ai') {
       reply(readClaude(document.querySelector('main,[role="main"]') || document.body));
@@ -216,7 +507,7 @@
     }
     if (google) {
       if (!/\/usage\/?$/.test(location.pathname)) {
-        reply({note:'Gemini 사용량 화면에 도달하지 못했습니다.'});
+        reply({reason:'wrongPage'});
       } else {
         reply(readGemini(document.querySelector('main,[role="main"]') || document.body));
       }

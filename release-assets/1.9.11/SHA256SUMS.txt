@@ -1,0 +1,2 @@
+90cf9286225d4604c1018a6d889f82e63b50a40308d54c00c5ced8d88fe0457c  AI-Usage-Badge-v1.9.11-install.zip
+cceee4597ab5cdb8d93941fec5183a80c31679a1e6fef132138a89daa994d94f  AI-Usage-Badge-v1.9.11-source.zip

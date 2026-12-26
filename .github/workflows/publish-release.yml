@@ -30,8 +30,8 @@ jobs:
           VERSION="$(node -e 'const fs=require("fs"); const m=JSON.parse(fs.readFileSync("manifest.json","utf8")); process.stdout.write(m.version)')"
           test "v${VERSION}" = "${RELEASE_TAG}"
           ASSET_DIR="release-assets/${VERSION}"
-          INSTALL="${ASSET_DIR}/AI-Usage-Badge-v1.9.7-install.zip"
-          SOURCE="${ASSET_DIR}/AI-Usage-Badge-v1.9.7-source.zip"
+          INSTALL="${ASSET_DIR}/AI-Usage-Badge-v${VERSION}-install.zip"
+          SOURCE="${ASSET_DIR}/AI-Usage-Badge-v${VERSION}-source.zip"
           CHECKSUMS="${ASSET_DIR}/SHA256SUMS.txt"
           test -f "${INSTALL}"
           test -f "${SOURCE}"
@@ -47,13 +47,18 @@ jobs:
           set -euo pipefail
           VERSION="${RELEASE_TAG#v}"
           ASSET_DIR="release-assets/${VERSION}"
-          INSTALL="${ASSET_DIR}/AI-Usage-Badge-v1.9.7-install.zip"
-          SOURCE="${ASSET_DIR}/AI-Usage-Badge-v1.9.7-source.zip"
+          INSTALL="${ASSET_DIR}/AI-Usage-Badge-v${VERSION}-install.zip"
+          SOURCE="${ASSET_DIR}/AI-Usage-Badge-v${VERSION}-source.zip"
           CHECKSUMS="${ASSET_DIR}/SHA256SUMS.txt"
           if gh release view "${RELEASE_TAG}" >/dev/null 2>&1; then
-            gh release upload "${RELEASE_TAG}" "${INSTALL}" "${SOURCE}" "${CHECKSUMS}" --clobber
+            echo "Release ${RELEASE_TAG} already exists; leaving all assets unchanged."
+            exit 0
+          fi
+          NOTES="${ASSET_DIR}/RELEASE-NOTES.md"
+          if test -f "${NOTES}"; then
+            gh release create "${RELEASE_TAG}" "${INSTALL}" "${SOURCE}" "${CHECKSUMS}" \
+              --verify-tag --title "AI-Usage-Badge ${RELEASE_TAG}" --notes-file "${NOTES}"
           else
             gh release create "${RELEASE_TAG}" "${INSTALL}" "${SOURCE}" "${CHECKSUMS}" \
-              --title "AI-Usage-Badge ${RELEASE_TAG}" \
-              --generate-notes --target "${GITHUB_SHA}"
+              --verify-tag --title "AI-Usage-Badge ${RELEASE_TAG}" --generate-notes
           fi

@@ -216,10 +216,10 @@ run(async () => '');
 
 async function showTabBadgeStatus() {
   const target = document.querySelector('#badge-status');
-  const [tab] = await chrome.tabs.query({active:true,currentWindow:true});
+  const [tab] = await usageDeadline(() => chrome.tabs.query({active:true,currentWindow:true}), 2500).catch(() => []);
   if(tab?.url){try{if(!providerFor(new URL(tab.url).origin)){target.textContent=t('inactiveTab');return;}}catch{target.textContent=t('inactiveTab');return;}}
-  if (tab?.id === undefined) return;
-  const result = await chrome.tabs.sendMessage(tab.id,{type:'badge-status'},{frameId:0}).catch(() => null);
+  if (tab?.id === undefined) {target.textContent=t('badgeTabMissing');return;}
+  const result = await usageDeadline(() => chrome.tabs.sendMessage(tab.id,{type:'badge-status'},{frameId:0}), 2500).catch(() => null);
   if (!result?.provider) {
     target.textContent = t('badgeTabMissing');
     return;

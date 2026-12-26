@@ -2,7 +2,7 @@
 const recoveryKey='usage-recovery-v194';
 const diagnosticKey='usage-diagnostics-v194';
 const maxSampleAge=24*60*60000;
-const recoveryCodes=new Set(['ok','partial','cache','deferred','timeout','connection','missingQuota','wrongPage','tabActive','tabCreate','disabled','museRead','museDeferred','museTimeout','museUsageMissing','museShortcutFailed','failed']);
+const recoveryCodes=new Set(['ok','partial','cache','deferred','timeout','connection','missingQuota','wrongPage','tabActive','tabCreate','disabled','museRead','museLogin','museSettingsMissing','museDeferred','museTimeout','museUsageMissing','museShortcutFailed','failed']);
 function recoveryCode(code){return recoveryCodes.has(code)?code:'failed';}
 function usableSample(sample,now=Date.now()){
   return !!sample && Number.isFinite(sample.value) && sample.value>=0 && sample.value<=100 && Number.isFinite(sample.time) && sample.time<=now+30000 && now-sample.time<maxSampleAge && (!Number.isFinite(sample.resetAt)||sample.resetAt>now);

@@ -30,4 +30,5 @@ async function test(domain){
   send(false);assert.equal(html.children.length,0);send(true);assert.equal(html.children.length,1);
   console.log(domain,'mount, panel, duplicate, reattach, disable, enable OK');
 }
-(async()=>{for(const d of ['chatgpt.com','gemini.google.com','muse.ai','claude.ai'])await test(d);})().catch(e=>{console.error(e);process.exitCode=1;});
+module.exports=Node;
+if(require.main===module)(async()=>{for(const d of ['chatgpt.com','gemini.google.com','muse.ai','claude.ai'])await test(d);})().catch(e=>{console.error(e);process.exitCode=1;});

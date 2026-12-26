@@ -7,6 +7,7 @@ let renderVersion = 0;
 let selectedDayKey = null;
 let selectedHour = null;
 let refreshingNow = false;
+let musePendingSince = 0;
 const flags = ['history','threshold','reset','estimate','reminder'];
 const t = key => usageText(language,key);
 
@@ -60,26 +61,47 @@ $('clear').addEventListener('click', async () => {
   }
 });
 
-$('refresh-now').addEventListener('click', async () => {
+$('refresh-now').addEventListener('click', async event => {
   if (!provider || provider.custom || refreshingNow) return;
+  const providerId = provider.id;
+  const muse = providerId === 'muse';
+  if (muse && !event?.isTrusted) return;
+  const clickedAt = Date.now();
+  if (muse) musePendingSince = clickedAt;
   const btn = $('refresh-now');
+  const feedback = $('refresh-feedback');
+  const report = text => { if (provider?.id === providerId) feedback.textContent = text; };
+  const failure = reason => {
+    const label = diagnosticLabel(reason);
+    report(muse && !['museLogin','permissionNeeded','disabled'].includes(reason)
+      ? label+' '+t('museRetry') : label);
+  };
   refreshingNow = true;
   btn.disabled = true;
   btn.classList.add('loading');
-  $('feedback').textContent = t('checking');
+  report(t(muse ? 'museChecking' : 'checking'));
   try {
-    const result = await chrome.runtime.sendMessage({type:'dashboard-refresh', providerId: provider.id});
-    if (result?.ok) {
-      $('feedback').textContent = t('refreshDone');
+    const result = await usageDeadline(async () => {
+      const message = {type:'dashboard-refresh',providerId};
+      if (muse) {
+        message.manual = true;
+        message.clickedAt = clickedAt;
+        message.dashboardId = (await chrome.tabs.getCurrent())?.id;
+      }
+      return chrome.runtime.sendMessage(message);
+    }, 35000);
+    if (result?.ok && (!muse || (result.reason === 'ok' && result.at >= clickedAt &&
+        result.at <= Date.now() && Number.isFinite(result.weekly) && result.weekly >= 0 && result.weekly <= 100))) {
+      if (muse) musePendingSince = 0;
+      if (muse) report(t('refreshDone')+' · Muse '+result.weekly+'% · '+formatTime(result.at,false));
+      else report(t(result.reason === 'requested' ? 'refreshRequested' : result.reason === 'partial' ? 'diag_partial' : 'refreshDone'));
     } else {
-      const reason = result?.reason || 'failed';
-      const label = Object.hasOwn(usageCopy,'diag_'+reason) ? t('diag_'+reason)
-        : Object.hasOwn(usageCopy,reason) ? t(reason) : t('failed');
-      $('feedback').textContent = label;
+      failure(result?.ok ? 'failed' : result?.reason || 'failed');
     }
-    await refresh();
-  } catch {
-    $('feedback').textContent = t('failed');
+    await usageDeadline(() => refresh(), 5000);
+  } catch (error) {
+    if (muse) refresh().catch(() => {});
+    failure(error.message === 'timeout' ? 'timeout' : isUsageConnectionError(error) ? 'reconnect' : 'failed');
   } finally {
     refreshingNow = false;
     btn.disabled = false;
@@ -454,6 +476,7 @@ async function refresh() {
 
   options = local[preferenceKey] || {};
   const latest = session[latestKey] || {};
+  if (latest.muse && latest.muse.at <= musePendingSince) latest.muse.stale = true;
   const diagnostics = Array.isArray(session[diagnosticKey]) ? session[diagnosticKey] : [];
   const grantedOrigins = new Set(permissions.origins || []);
 
@@ -485,7 +508,8 @@ async function refresh() {
     const recentPt = latest[entry.id];
     const archivedPt = options.history ? historyList.at(-1) : undefined;
     const activePt = (archivedPt?.at || 0) > (recentPt?.at || 0) ? archivedPt : recentPt;
-    const pct = primaryReading(entry, activePt, now);
+    const pct = entry.id === 'muse' && (!entry.granted || activePt?.stale || activePt === archivedPt || now-activePt?.at > freshnessMs)
+      ? null : primaryReading(entry, activePt, now);
     const sev = !entry.granted ? 'locked' : severityFor(pct);
 
     const button = item($('providers'),'button','','provider-tab');
@@ -501,6 +525,7 @@ async function refresh() {
     }
     button.onclick = () => {
       if (provider?.id !== entry.id) {
+        $('refresh-feedback').textContent = '';
         selectedDayKey = null;
         selectedHour = null;
       }
@@ -551,11 +576,13 @@ async function refresh() {
   const history = (local[historyKey]?.[provider.id] || []).filter(pt => pt.at >= now - historyRetention);
   const recent = latest[provider.id];
   const archived = options.history ? history.at(-1) : undefined;
-  const point = (archived?.at || 0) > (recent?.at || 0) ? archived : recent;
+  const point = (archived?.at || 0) > (recent?.at || 0)
+    ? (provider.id === 'muse' ? {...archived,stale:true} : archived) : recent;
   const points = options.history && point ? history.filter(sample => sample.group === point.group) : [];
 
-  drawSummary(point, now);
-  drawForecast(points, point, now);
+  const displayPoint = provider.id === 'muse' && !provider.granted && point ? {...point,stale:true} : point;
+  drawSummary(displayPoint, now);
+  drawForecast(points, displayPoint, now);
   drawPatterns(points, now);
 }
 
